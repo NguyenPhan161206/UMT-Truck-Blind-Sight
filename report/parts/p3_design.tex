@@ -1,0 +1,502 @@
+% =====================================================================
+% PHẦN III — Kiến trúc đề xuất cho hệ thống hoàn chỉnh (6 cảm biến)
+% =====================================================================
+
+\part{Kiến trúc đề xuất cho hệ thống hoàn chỉnh}
+
+% =====================================================================
+\chapter{Yêu cầu hệ thống và thiết kế tổng thể}
+
+\section{Yêu cầu chức năng (Functional Requirements)}
+
+Hệ thống hoàn chỉnh phải đáp ứng các yêu cầu chức năng sau:
+
+\begin{enumerate}[nosep, leftmargin=*]
+    \item \textbf{FR-1 — Phát hiện 6 vùng điểm mù:} phát hiện vật cản (người, xe máy, xe đạp) trong cả 6 vùng: trước (S1), sau (S2), trước-trái (S3), sau-trái (S4), trước-phải (S5), sau-phải (S6).
+    \item \textbf{FR-2 — Đo khoảng cách:} mỗi cảm biến đo khoảng cách trong dải 25--500\,cm với độ chính xác $\pm$3\,cm ở khoảng cách nhỏ hơn 2\,m.
+    \item \textbf{FR-3 — Phân loại mức cảnh báo:} phân loại ba mức \emph{NORMAL} (không vật cản), \emph{WARNING} ($\le$ 50\,cm) và \emph{DANGER} ($< 20$\,cm).
+    \item \textbf{FR-4 — Cảnh báo trong cabin:} hiển thị trạng thái của 6 vùng trên màn hình Waveshare 7 inch đặt trong cabin và phát còi khi có vật cản.
+    \item \textbf{FR-5 — Cảnh báo ngoài xe:} kích hoạt còi/đèn ngoài xe để cảnh báo người đi đường trong vùng điểm mù.
+    \item \textbf{FR-6 — Giám sát từ xa:} telemetry 6 giá trị khoảng cách được đẩy lên CoreIoT theo chu kỳ cố định để theo dõi và ghi nhật ký.
+    \item \textbf{FR-7 — Lọc nhiễu:} loại bỏ các mẫu sai (bụi, mưa, vật di chuyển nhanh qua tia) bằng bộ lọc Cluster + EMA của \code{sensor-node}.
+    \item \textbf{FR-8 — Chống kẹt:} cảnh báo lỗi cảm biến (mất tín hiệu, dây đứt) trên dashboard thay vì hiển thị sai khoảng cách.
+\end{enumerate}
+
+\section{Yêu cầu phi chức năng (Non-Functional Requirements)}
+
+\begin{itemize}[nosep]
+    \item \textbf{NFR-1 — Thời gian thực:} độ trễ từ lúc vật cản xuất hiện đến lúc còi kêu $\le$ 300\,ms (không tính độ trễ mạng khi màn hình phải vẽ lại).
+    \item \textbf{NFR-2 — Chống nước:} cảm biến JSN-SR04T (IP66) phù hợp lắp ngoài trời; dây nối phải chịu rung lắc và thời tiết.
+    \item \textbf{NFR-3 — Nguồn:} hệ thống chạy từ nguồn 5\,V của xe (qua bộ đổi nguồn 24\,V$\rightarrow$5\,V); tiêu thụ năng lượng không vượt quá 5\,W khi mọi thành phần hoạt động.
+    \item \textbf{NFR-4 — An toàn:} hệ thống hỏng phải an toàn — nếu mất kết nối MQTT, còi cục bộ vẫn hoạt động; nếu cảm biến hỏng, dashboard báo lỗi chứ không giả vờ "an toàn".
+    \item \textbf{NFR-5 — Bảo trì:} tất cả cấu hình (chân GPIO, ngưỡng, chu kỳ) tập trung tại một file, dễ sửa khi thay đổi số lượng cảm biến.
+    \item \textbf{NFR-6 — Chi phí:} tổng chi phí phần cứng bộ thử nghiệm dưới 3\,triệu VNĐ.
+\end{itemize}
+
+\section{Sơ đồ khối tổng thể}
+
+Hình~\ref{fig:proposed-block} là kiến trúc đề xuất — kế thừa toàn bộ luồng của hệ thống hiện tại, chỉ mở rộng mảng cảm biến lên 6 và bổ sung khối cảnh báo ngoài xe.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1cm,
+    box/.style={rectangle, rounded corners, draw=black!70, thick,
+                 minimum width=6.6cm, minimum height=0.9cm,
+                 align=center, fill=blue!6},
+    bbox/.style={rectangle, rounded corners, draw=black!70, thick,
+                  align=center, fill=orange!10},
+    lbl/.style={font=\footnotesize\itshape, align=center}
+]
+\node[box] (sens) {6 $\times$ JSN-SR04T (S1--S6)\\ bao quanh xe};
+\node[box, below=of sens] (node1) {ESP32-S3 Sensor Node\\ đo tuần tự $\rightarrow$ lọc $\rightarrow$ còi cục bộ};
+\node[box, below=of node1] (cloud) {CoreIoT Cloud\\ Rule-Chain: mức cảnh báo + định tuyến};
+\node[box, below=of cloud] (node2) {Waveshare 7\" Screen Node\\ dashboard LVGL 6 vùng};
+\node[bbox, right=2.2cm of node1, minimum width=3.4cm] (ext) {Còi + đèn ngoài xe\\ cảnh báo người đi đường};
+\node[bbox, right=2.2cm of node2, minimum width=3.4cm] (cab) {Còi trong cabin};
+
+\draw[-{Latex[length=2.5mm]}, thick] (sens) -- node[lbl, right] {Trig/Echo} (node1);
+\draw[-{Latex[length=2.5mm]}, thick] (node1) -- node[lbl, right] {MQTT telemetry} (cloud);
+\draw[-{Latex[length=2.5mm]}, thick] (cloud) -- node[lbl, right] {MQTT Shared Attributes} (node2);
+\draw[-{Latex[length=2.5mm]}, thick] (node1) -- (ext);
+\draw[-{Latex[length=2.5mm]}, thick] (node1) -- (cab);
+\end{tikzpicture}
+\caption{Sơ đồ khối kiến trúc đề xuất với 6 cảm biến và cảnh báo hai chiều.}
+\label{fig:proposed-block}
+\end{figure}
+
+\section{So sánh hệ thống hiện tại và hệ thống đề xuất}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{4.2cm}p{5.6cm}p{5.6cm}@{}}
+\toprule
+\textbf{Tiêu chí} & \textbf{Hiện tại} & \textbf{Đề xuất} \\
+\midrule
+Số cảm biến & 2 (S3, S5) & 6 (S1--S6) \\
+Vùng phát hiện & Trước-trái, trước-phải & Toàn bộ 6 vùng điểm mù \\
+Cảnh báo ngoài xe & Không có & Còi + đèn ngoài xe \\
+Cảnh báo lỗi cảm biến & Hiển thị \code{"{--}"} & Trạng thái lỗi + giữ cảnh báo cũ \\
+Ngưỡng & Trùng lặp (firmware + JS) & Tập trung 1 nguồn duy nhất \\
+Cấu hình GPIO & 2 cặp cứng & Mảng 6 cặp + tên vị trí \\
+Độ trễ màn hình & Phụ thuộc cloud & Bản sao cục bộ (giữ chức năng nếu mất mạng) \\
+\bottomrule
+\end{tabular}
+\caption{So sánh giữa hệ thống hiện tại và hệ thống đề xuất.}
+\label{tab:compare}
+\end{table}
+
+\section{Nguyên tắc tái sử dụng mã nguồn}
+
+Kiến trúc hiện tại đã được thiết kế sẵn cho 6 cảm biến ở cả ba lớp (mảng \code{SENSOR\_PINS[]} có thể thêm phần tử, payload có 6 key JSON, UI có 6 cung), nên phần lớn công việc là \emph{mở rộng dữ liệu} thay vì \emph{viết lại}. Cụ thể:
+
+\begin{itemize}[nosep]
+    \item \code{firmware/sensor-node}: chỉ sửa \code{Config.h} (mảng chân) và \code{networkTask} (payload 6 key); \code{sensorTask} và \code{buzzerTask} đã lặp qua toàn mảng nên tự mở rộng.
+    \item \code{cloud/coreiot}: sửa đoạn JS trong Rule-Chain từ \code{min(2)} thành \code{min(6)}.
+    \item \code{firmware/waveshare-screen}: \code{sensor\_model} đã có 6 slot; chỉ cần đảm bảo \code{k\_sensor\_json\_keys[]} khớp và tinh chỉnh hiển thị từng cung.
+\end{itemize}
+
+% =====================================================================
+\chapter{Thiết kế phần cứng}
+
+\section{Bố trí 6 cảm biến theo vùng điểm mù (No-Zone)}
+
+Các vùng điểm mù nguy hiểm nhất của xe tải gồm: trước đầu xe, sau đuôi xe, và hai bên thân xe từ trục trước đến trục sau (đặc biệt là vùng xoay phải khi rẽ). Hình~\ref{fig:nozone} minh họa vị trí lắp đề xuất.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    lbl/.style={font=\small, align=center}
+]
+% Khung xe (nhìn từ trên xuống)
+\draw[thick, rounded corners=3pt] (-4.2,-1.1) rectangle (4.2,1.1);
+\draw[thick] (-2.6,-1.1) -- (-2.6,1.1);
+\node at (0,0) {\small Cabin};
+
+% Các cảm biến
+\node[circle, draw=black!70, fill=red!20, minimum size=7mm, inner sep=0pt] (S1) at (4.4,0) {S1};
+\node[circle, draw=black!70, fill=red!20, minimum size=7mm, inner sep=0pt] (S2) at (-4.4,0) {S2};
+\node[circle, draw=black!70, fill=red!20, minimum size=7mm, inner sep=0pt] (S3) at (2.0,1.5) {S3};
+\node[circle, draw=black!70, fill=red!20, minimum size=7mm, inner sep=0pt] (S4) at (-2.0,1.5) {S4};
+\node[circle, draw=black!70, fill=red!20, minimum size=7mm, inner sep=0pt] (S5) at (2.0,-1.5) {S5};
+\node[circle, draw=black!70, fill=red!20, minimum size=7mm, inner sep=0pt] (S6) at (-2.0,-1.5) {S6};
+
+% Nhãn vùng
+\node[lbl, above=3pt of S1] {Trước};
+\node[lbl, above=3pt of S2] {Sau};
+\node[lbl, above=3pt of S3] {Trước-trái};
+\node[lbl, above=3pt of S4] {Sau-trái};
+\node[lbl, below=3pt of S5] {Trước-phải};
+\node[lbl, below=3pt of S6] {Sau-phải};
+
+% Phạm vi quét mô phỏng (cung 75 độ)
+\draw[red!40, dashed, thick] (S1) ++(-37.5:2.2) arc (-37.5:37.5:2.2);
+\draw[red!40, dashed, thick] (S2) ++(142.5:2.2) arc (142.5:217.5:2.2);
+\end{tikzpicture}
+\caption{Bố trí 6 cảm biến JSN-SR04T quanh xe (nhìn từ trên xuống).}
+\label{fig:nozone}
+\end{figure}
+
+Lưu ý lắp đặt:
+\begin{itemize}[nosep]
+    \item Cảm biến trước/sau (S1, S2) đặt ở trục trung tâm, hướng dọc thân xe, lùi vào 10--15\,cm so với mép xe để tránh va đập.
+    \item Cảm biến bên (S3--S6) gắn chìm vào gầm/sườn xe, mặt phát sóng song song với mặt đất, không bị cản bởi bánh xe và chắn bùn.
+    \item Mặt cảm biến phải sạch, không bị sơn phủ kín phần đầu dò để tránh suy giảm biên độ sóng.
+    \item Dây tín hiệu đi chung một gọn bó, cách xa dây điện cao áp và cuộn dây đánh lửa để giảm nhiễu điện từ.
+\end{itemize}
+
+\section{Lựa chọn vi điều khiển và phân bố chân GPIO}
+
+Yolo Uno (ESP32-S3) có đủ chân để phục vụ 6 cảm biến (12 chân Trig/Echo) cùng buzzer. Bảng~\ref{tab:gpio-proposed} đề xuất phân bố kế thừa 2 cặp đang dùng và thêm 4 cặp mới.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}clccll@{}}
+\toprule
+\textbf{Sensor} & \textbf{Vị trí} & \textbf{Trig} & \textbf{Echo} & \textbf{Trạng thái} & \textbf{Key JSON} \\
+\midrule
+S1 & Trước & 13 & 14 & mới & \code{front} \\
+S2 & Sau & 15 & 16 & mới & \code{rear} \\
+S3 & Trước-trái & 5 & 6 & hiện có & \code{left\_front} \\
+S4 & Sau-trái & 17 & 18 & mới & \code{left\_rear} \\
+S5 & Trước-phải & 7 & 8 & hiện có & \code{right\_front} \\
+S6 & Sau-phải & 9 & 10 & mới & \code{right\_rear} \\
+\bottomrule
+\end{tabular}
+\caption{Đề xuất phân bố chân GPIO cho 6 cảm biến trên Yolo Uno.}
+\label{tab:gpio-proposed}
+\end{table}
+
+Chân buzzer giữ nguyên \code{GPIO48}. Tránh dùng các chân \emph{strapping} (GPIO0, GPIO3, GPIO46) và chân USB (GPIO19, GPIO20) để không ảnh hưởng khởi động và nạp firmware. Danh sách chân cuối cùng cần đối chiếu với sơ đồ chân thật của board trước khi đóng hộp.
+
+\section{Đấu dây và nguồn}
+
+\begin{itemize}[nosep]
+    \item \textbf{Nguồn:} mỗi JSN-SR04T cần 5\,V; cấp chung qua thanh phân phối 5\,V của \code{sensor-node}. Khi lên xe, dùng bộ đổi nguồn 24\,V$\rightarrow$5\,V (3\,A) đấu từ ắc-quy, có cầu chì.
+    \item \textbf{GND:} tất cả cảm biến và board nối chung một điểm đất (star-ground) để giảm sụt áp.
+    \item \textbf{Tín hiệu:} Echo là chân ra 5\,V nhưng ESP32-S3 chịu tối đa 3,3\,V — dùng cầu phân áp 2 điện trở (ví dụ 2\,k$\Omega$/1\,k$\Omega$) hoặc module chuyển mức logic 5\,V$\rightarrow$3,3\,V cho mỗi chân Echo. (JSN-SR04T V3.0 tương thích 3,3\,V trực tiếp, nhưng vẫn nên kiểm tra datasheet của lô hàng cụ thể.)
+    \item \textbf{Buzzer ngoài xe:} điều khiển qua transistor/MOSFET nếu dòng lớn hơn dòng GPIO.
+\end{itemize}
+
+\section{Nhiễu âm học giữa các cảm biến (crosstalk)}
+
+Khi hai cảm biến trigger đồng thời, sóng phản xạ của cảm biến này có thể bị cảm biến kia thu nhầm gây đọc sai. Hai giải pháp:
+
+\begin{itemize}[nosep]
+    \item \textbf{Quét tuần tự (đã có):} \code{sensorTask} trigger từng cảm biến một trong vòng lặp (không trigger song song) nên đã tránh crosstalk cơ bản. Khi tăng lên 6 cảm biến, chu kỳ đo mỗi cảm biến dài hơn nhưng vẫn nằm trong \code{MEASURE\_INTERVAL\_MS}=100\,ms vì mỗi lần đo tối đa 40\,ms timeout.
+    \item \textbf{Ngẫu nhiên hóa chu kỳ (tùy chọn):} nếu vẫn xảy ra, có thể thêm thời gian nghỉ ngẫu nhiên 1--5\,ms trước mỗi lần trigger để phá vỡ hiện tượng cộng hưởng hai cảm biến cùng pha.
+\end{itemize}
+
+\section{Danh mục vật tư (BOM) cho bộ thử nghiệm}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llrl@{}}
+\toprule
+\textbf{Linh kiện} & \textbf{Số lượng} & \textbf{Đơn giá (VNĐ)} & \textbf{Thành tiền} \\
+\midrule
+Cảm biến JSN-SR04T (chống nước) & 6 & 60\,000 & 360\,000 \\
+Yolo Uno ESP32-S3 & 1 & 350\,000 & 350\,000 \\
+Waveshare 7\" ESP32-S3 Touch LCD & 1 & 2\,200\,000 & 2\,200\,000 \\
+Buzzer 5\,V (trong và ngoài xe) & 2 & 15\,000 & 30\,000 \\
+Bộ đổi nguồn 24V$\rightarrow$5V & 1 & 90\,000 & 90\,000 \\
+Đèn LED 12\,V + transistor & 1 & 50\,000 & 50\,000 \\
+Phụ kiện dây, hộp, cầu chì & — & 120\,000 & 120\,000 \\
+\midrule
+\multicolumn{3}{r}{\textbf{Tổng}} & \textbf{3\,200\,000} \\
+\bottomrule
+\end{tabular}
+\caption{Danh mục vật tư đề xuất cho bộ thử nghiệm.}
+\label{tab:bom}
+\end{table}
+
+% =====================================================================
+\chapter{Thiết kế phần mềm}
+
+\section{Mở rộng \code{Config.h}: mảng cảm biến 6 phần tử}
+
+Mảng \code{SENSOR\_PINS[]} trong \code{firmware/sensor-node/include/Config.h} cho phép thêm cảm biến bằng cách thêm một dòng \code{\{trig, echo\}}. Với 6 cảm biến, cấu hình đề xuất:
+
+\begin{lstlisting}[language=C++, numbers=left, caption={Đề xuất mở rộng Config.h cho 6 cảm biến.}, label={lst:cfg6}]
+static const SensorPinConfig SENSOR_PINS[] = {
+    {13, 14}, // S1 - front       (trước)
+    {15, 16}, // S2 - rear        (sau)
+    {5, 6},   // S3 - left_front  (trước-trái)
+    {17, 18}, // S4 - left_rear   (sau-trái)
+    {7, 8},   // S5 - right_front (trước-phải)
+    {9, 10},  // S6 - right_rear  (sau-phải)
+};
+static const size_t SENSOR_COUNT = 6;
+\end{lstlisting}
+
+Kèm theo, nên bổ sung mảng tên vị trí để log và JSON tự động khớp:
+
+\begin{lstlisting}[language=C++, numbers=left, caption={Mảng tên vị trí song song với SENSOR\_PINS.}, label={lst:names}]
+static const char *const SENSOR_NAMES[] = {
+    "front", "rear", "left_front",
+    "left_rear", "right_front", "right_rear",
+};
+\end{lstlisting}
+
+\section{Mở rộng \code{sensor-node}}
+
+\begin{itemize}[nosep]
+    \item \textbf{\code{sensorTask}:} vòng lặp \code{for (i = 0; i < SENSOR\_COUNT; ++i)} đã có sẵn — tự động đo đủ 6 cảm biến khi tăng \code{SENSOR\_COUNT}, mỗi cảm biến có riêng \code{UltrasonicSensor} và \code{DistanceFilter}.
+    \item \textbf{\code{buzzerTask}:} vòng lặp tìm \code{nearestCm} cũng tự quét toàn mảng qua \code{sharedStateGet(i, ...)} — khi có 6 cảm biến, còi tự dùng khoảng cách gần nhất trong 6 vùng.
+    \item \textbf{\code{networkTask}:} hiện chỉ publish 2 key \code{left\_front}/\code{right\_front}. Cần mở rộng để publish đủ 6 key. Đoạn sau minh họa cách xây payload động từ mảng:
+\end{itemize}
+
+\begin{lstlisting}[language=C++, numbers=left, caption={Đề xuất publish payload 6 cảm biến trong networkTask.}, label={lst:pub6}]
+char payload[256];
+size_t offset = 0;
+int written = snprintf(payload + offset, sizeof(payload) - offset, "{");
+if (written < 0) { return; }
+offset += (size_t)written;
+
+bool first = true;
+for (size_t i = 0; i < SENSOR_COUNT; ++i)
+{
+    float cm;
+    if (!sharedStateGet(i, cm)) { continue; }
+    written = snprintf(payload + offset, sizeof(payload) - offset,
+                       "%s\"%s\":%.1f", first ? "" : ",",
+                       SENSOR_NAMES[i], cm);
+    if (written < 0) { return; }
+    offset += (size_t)written;
+    first = false;
+}
+strncat(payload, "}", sizeof(payload) - offset - 1);
+s_coreiotClient.publishTelemetry(payload);
+\end{lstlisting}
+
+Khối payload có 6 key thay vì 2; độ dài tối đa của JSON này (~150 byte) nằm trong giới hạn MQTT mặc định.
+
+\section{Thiết kế bộ lọc thống nhất}
+
+Bộ lọc Cluster + EMA hiện có áp dụng độc lập cho từng cảm biến (mỗi cảm biến một \code{DistanceFilter}). Nguyên tắc giữ nguyên cho 6 cảm biến; chỉ cần tinh chỉnh tham số nếu cần:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị hiện tại} & \textbf{Vai trò} \\
+\midrule
+\code{HISTORY\_SIZE} & 9 & Số mẫu raw lưu gần nhất \\
+\code{MIN\_CLUSTER\_SIZE} & 5 & Cụm hợp lệ phải $\ge$ 5 mẫu \\
+\code{BASE\_CLUSTER\_TOLERANCE\_CM} & 8,0 & Dung sai cụm ở khoảng cách gần \\
+\code{CLUSTER\_TOLERANCE\_RATIO} & 0,08 & Dung sai tăng theo khoảng cách \\
+\code{EMA\_ALPHA} & 0,30 & Hệ số làm mượt đầu ra \\
+\code{JUMP\_CONFIRM\_COUNT} & 3 & Xác nhận bước nhảy lớn \\
+\bottomrule
+\end{tabular}
+\caption{Các tham số bộ lọc giữ nguyên khi mở rộng 6 cảm biến.}
+\label{tab:filter-params-proposed}
+\end{table}
+
+Nếu tần suất đo mỗi cảm biến giảm (do quét 6 cảm biến tuần tự), cần đảm bảo số mẫu/giây vẫn đủ để cụm 5/9 mẫu hình thành nhanh — hiện tại với 6 cảm biến, mỗi cảm biến vẫn đo được ~1 lần/100\,ms nên 5 mẫu chỉ mất $\sim$500\,ms, chấp nhận được.
+
+\section{Mở rộng Rule-Chain trên CoreIoT}
+
+Đoạn JS transform hiện tại chỉ tính từ 2 key:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Đoạn JS transform hiện tại (trích).}, label={lst:js2}]
+var d = Math.min(msg.left_front, msg.right_front);
+msg.vehicle_detected = d <= 50;
+msg.relay = (d <= 50) && (d > 20);
+msg.warning_status = d <= 20 ? "danger" : (d <= 50 ? "warning" : "normal");
+\end{lstlisting}
+\emph{Nguồn: \code{cloud/coreiot/rule\_chain/supersonic\_rule\_chain.json} (node 3 — script JS, rút gọn). Các mục~\ref{lst:js6}, \ref{lst:cfg6}, \ref{lst:pub6}, \ref{lst:names} là đề xuất, chưa tồn tại trong mã nguồn.}
+
+Mở rộng thành \code{min} của 6 giá trị (bỏ qua các key rỗng/mất để không làm giảm cảnh báo):
+
+\begin{lstlisting}[language={}, numbers=left, caption={Đề xuất JS transform cho 6 cảm biến.}, label={lst:js6}]
+var keys = ["front", "rear", "left_front",
+            "left_rear", "right_front", "right_rear"];
+var d = Infinity;
+for (var i = 0; i < keys.length; i++) {
+    var v = msg[keys[i]];
+    if (v !== null && v !== undefined) { d = Math.min(d, v); }
+}
+if (!isFinite(d)) { return; }
+msg.nearest_distance = d;
+msg.vehicle_detected = d <= 50;
+msg.relay = (d <= 50) && (d > 20);
+msg.warning_status = d <= 20 ? "danger" : (d <= 50 ? "warning" : "normal");
+return { msg: msg, metadata: metadata, msgType: msgType };
+\end{lstlisting}
+
+Các nút còn lại của Rule-Chain (Change Originator, Shared Attributes) giữ nguyên vì chỉ phụ thuộc \code{msg}, không phụ thuộc số cảm biến.
+
+\section{Mở rộng \code{waveshare-screen}}
+
+\begin{itemize}[nosep]
+    \item \code{sensor\_model} đã khai báo 6 slot và \code{k\_sensor\_json\_keys[]} đã đủ 6 key — khi dữ liệu 6 cảm biến về, dashboard tự cập nhật toàn bộ cung.
+    \item \code{ui\_dashboard} có thể thêm ô tổng hợp \emph{"Khoảng cách gần nhất"} cùng trạng thái chung, giúp tài xế nhận biết nhanh mà không phải dò từng cung.
+    \item Bổ sung trạng thái lỗi cảm biến: nếu một slot quá lâu không nhận dữ liệu mới (ví dụ $>$ 3\,s), hiển thị \emph{lỗi} thay vì giá trị cũ, tuân theo NFR-4.
+\end{itemize}
+
+\section{Đồng bộ ngưỡng cảnh báo — một nguồn duy nhất}
+
+Hạn chế hiện tại là ngưỡng 50/20\,cm nằm rải rác (firmware \code{BUZZER\_WARNING\_DISTANCE\_CM}, \code{BUZZER\_DANGER\_DISTANCE\_CM} và JS trong Rule-Chain) nên dễ lệch nhau. Đề xuất:
+
+\begin{itemize}[nosep]
+    \item Tạo file cấu hình dùng chung (ví dụ \code{config/thresholds.json}) chứa \code{warning\_cm} và \code{danger\_cm}.
+    \item Script sinh mã nguồn đọc file này để xuất hằng số C cho firmware và JS cho Rule-Chain, chạy trong CI/CD.
+    \item Hoặc tối thiểu, kéo ngưỡng từ CoreIoT xuống dưới dạng \emph{Shared Attributes} để \code{waveshare-screen} và \code{sensor-node} đọc động (đã có cơ chế nhận thuộc tính), giảm nhu cầu flash lại firmware mỗi lần đổi ngưỡng.
+\end{itemize}
+
+% =====================================================================
+\chapter{Thiết kế cảnh báo hình ảnh và âm thanh}
+
+\section{Trạng thái cảnh báo}
+
+Ba trạng thái chuẩn hóa dùng chung cho cả dashboard, còi và đèn:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Trạng thái} & \textbf{Khoảng cách} & \textbf{Màu cung} & \textbf{Còi} & \textbf{Đèn ngoài} \\
+\midrule
+NORMAL & $> 50$\,cm & Xanh lá & Tắt & Tắt \\
+WARNING & 20--50\,cm & Vàng & 3\,s/lần & Nhấp nháy chậm \\
+DANGER & $< 20$\,cm & Đỏ (nhấp nháy) & 1\,s/lần & Nhấp nháy nhanh \\
+\bottomrule
+\end{tabular}
+\caption{Ánh xạ trạng thái cảnh báo sang màu, còi và đèn.}
+\label{tab:alarm-states}
+\end{table}
+
+\section{Dashboard 6 vùng trên màn hình 800$\times$480}
+
+Dựa trên các hàm \code{ui\_dashboard} hiện có (mỗi cảm biến một \code{lv\_arc} với 3 vùng màu xanh/vàng/đỏ và cơ chế \code{arc\_set\_zone} làm nhấp nháy), bố trí đề xuất:
+
+\begin{itemize}[nosep]
+    \item \textbf{Hàng dưới màn hình:} 6 cung nhỏ (S1--S6) tương ứng vị trí thật — S1 trái, S2 phải, S3--S6 giữa — để tài xế khớp ngay với vùng xe.
+    \item \textbf{Ô trung tâm:} vẽ hình xe (top-down) với 6 vùng tô màu theo trạng thái; vùng nguy hiểm nhấp nháy đỏ.
+    \item \textbf{Ô phụ:} "Khoảng cách gần nhất" dạng số lớn + trạng thái văn bản (NORMAL/WARNING/DANGER).
+\end{itemize}
+
+\section{Luật kết hợp nhiều cảm biến}
+
+Nguyên tắc "lấy khoảng cách gần nhất trong 6 cảm biến" (\code{nearest\_distance} trong Rule-Chain, \code{nearestCm} trong \code{buzzerTask}) đảm bảo hệ thống luôn phản ứng theo nguy cơ cao nhất. Cần chống giật khi vật cản nằm giữa hai vùng liền kề (đi từ S3 sang S5): cảnh báo nhảy giữa hai cung. Giải pháp:
+
+\begin{itemize}[nosep]
+    \item \textbf{Hysteresis:} giữ trạng thái WARNING thêm một thời gian ngắn (ví dụ 500\,ms) sau khi khoảng cách vừa vượt ngưỡng, tránh còi bật/tắt liên tục.
+    \item \textbf{Debounce:} trạng thái mới chỉ áp dụng sau khi ổn định liên tục $N$ chu kỳ (dùng lại \code{JUMP\_CONFIRM\_COUNT}=3 của bộ lọc).
+\end{itemize}
+
+\section{Cảnh báo cho người đi đường}
+
+Theo sơ đồ ý tưởng ban đầu (Hình~\ref{fig:architecture-idea}), hệ thống nên cảnh báo cả người đi đường trong vùng điểm mù:
+
+\begin{itemize}[nosep]
+    \item \textbf{Còi ngoài:} buzzer công suất lớn lắp đuôi xe, kêu theo chu kỳ của mức DANGER khi vật cản ở bên hông phải (vùng rẽ) hoặc đầu xe.
+    \item \textbf{Đèn LED:} đèn sáng khi cảnh báo, nhấp nháy nhanh ở mức DANGER; lắp thêm đèn báo rẽ ngoài.
+    \item \textbf{Kích hoạt có điều kiện:} chỉ bật còi ngoài ở DANGER hoặc khi xe đang chuẩn bị di chuyển (kết hợp tín hiệu số) để tránh làm phiền khu dân cư.
+\end{itemize}
+
+\section{Điều khiển còi trong cabin}
+
+Buzzer trong cabin dùng chính logic \code{buzzerTask} đã viết: chọn \code{nearestCm} trong toàn mảng, chu kỳ 3000\,ms (WARNING) hoặc 1000\,ms (DANGER), mỗi tiếng kêu 120\,ms. Bảng chu kỳ:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Trạng thái} & \textbf{Chu kỳ kêu} & \textbf{Bật} & \textbf{Tắt} \\
+\midrule
+NORMAL & — & 0\,ms & liên tục \\
+WARNING & 3000\,ms & 120\,ms & 2880\,ms \\
+DANGER & 1000\,ms & 120\,ms & 880\,ms \\
+\bottomrule
+\end{tabular}
+\caption{Chu kỳ âm thanh còi trong cabin (theo \code{BUZZER\_*\_PERIOD\_MS} hiện có).}
+\label{tab:buzzer-timing}
+\end{table}
+
+% =====================================================================
+\chapter{Kế hoạch triển khai và kiểm thử}
+
+\section{Lộ trình triển khai}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}clp{8.4cm}@{}}
+\toprule
+\textbf{Giai đoạn} & \textbf{Nội dung} & \textbf{Kết quả cần đạt} \\
+\midrule
+GĐ1 & Lắp thêm 2 cảm biến (S1, S2) & \code{SENSOR\_COUNT}=4; log serial xác nhận 4 giá trị đo đúng. \\
+GĐ2 & Mở rộng payload MQTT & CoreIoT nhận đủ 6 key; Rule-Chain \code{min(6)} trả đúng trạng thái. \\
+GĐ3 & Lắp đủ 6 cảm biến trên xe & 6 cung trên dashboard hiển thị theo vị trí thật. \\
+GĐ4 & Cảnh báo ngoài xe & Còi/đèn ngoài hoạt động đúng mức WARNING/DANGER. \\
+GĐ5 & Cảnh báo lỗi cảm biến & Dashboard báo lỗi slot khi tháo dây; còi giữ trạng thái an toàn. \\
+\bottomrule
+\end{tabular}
+\caption{Lộ trình triển khai 5 giai đoạn.}
+\label{tab:roadmap}
+\end{table}
+
+\section{Kiểm thử phần cứng trên bàn (bench test)}
+
+\begin{itemize}[nosep]
+    \item \textbf{Calibration:} đặt cảm biến cách tấm phẳng 50\,cm, 100\,cm, 200\,cm; kiểm tra sai số $\le$ 3\,cm so với thước.
+    \item \textbf{Góc quét:} quay cảm biến lệch $\pm$37,5° quanh trục chuẩn, ghi khoảng cách đọc được ở mỗi góc để xác định vùng phủ thực.
+    \item \textbf{Crosstalk:} đặt 2 cảm biến đối diện nhau 1\,m, chạy song song 10 phút, kiểm tra không có mẫu nhảy giả.
+    \item \textbf{Nhiễu bụi/nước:} phun nước nhẹ lên mặt cảm biến, xác nhận bộ lọc không xuất giá trị vô lý.
+\end{itemize}
+
+\section{Kiểm thử chức năng}
+
+\begin{enumerate}[nosep, leftmargin=*]
+    \item \textbf{Kiểm thử từng cảm biến:} đưa tấm chắn vào từng vùng riêng lẻ, xác nhận chỉ cung tương ứng đổi màu và \code{nearest\_distance} phản ánh đúng.
+    \item \textbf{Kiểm thử đa cảm biến:} đưa vật cản vào đồng thời 2--3 vùng, xác nhận cảnh báo theo khoảng cách gần nhất.
+    \item \textbf{Kiểm thử ngưỡng:} dịch vật cản qua lại quanh 20\,cm và 50\,cm, kiểm tra chuyển trạng thái có hysteresis, không nhấp nháy.
+    \item \textbf{Kiểm thử lỗi:} tháo dây Echo của một cảm biến, xác nhận sau \code{RESET\_AFTER\_INVALID}=15 mẫu lỗi bộ lọc reset và dashboard báo lỗi.
+    \item \textbf{Kiểm thử mạng:} tắt Wi-Fi, xác nhận còi cục bộ vẫn hoạt động; khôi phục Wi-Fi, xác nhận dữ liệu màn hình tự trở lại (NFR-4).
+\end{enumerate}
+
+\section{Kiểm thử hệ thống trên xe}
+
+\begin{itemize}[nosep]
+    \item \textbf{Static test (xe đứng yên):} người đi bộ đi quanh xe ở khoảng cách 30\,cm, 60\,cm, 150\,cm; ghi trạng thái cảnh báo và độ trễ còi tại mỗi vùng.
+    \item \textbf{Dynamic test (xe chạy chậm):} chạy tốc độ 5--10\,km/h trong sân, đặt chướng ngại ở vùng điểm mù phải, xác nhận cảnh báo trước khi tài xế rẽ.
+    \item \textbf{Test rung/nước:} chạy qua đường xóc, mưa nhẹ; kiểm tra độ ổn định của 6 giá trị đo và độ bền dây nối.
+\end{itemize}
+
+\section{Tiêu chí nghiệm thu (Acceptance Criteria)}
+
+\begin{enumerate}[nosep, leftmargin=*]
+    \item 6 cảm biến đều có dữ liệu hợp lệ liên tục $\ge$ 30 phút, tỉ lệ mẫu bị loại bởi bộ lọc $<$ 5\%.
+    \item Vật cản ở 20\,cm trong bất kỳ vùng nào gây còi DANGER trong $\le$ 300\,ms (tại nơi đặt còi).
+    \item Dashboard hiển thị đúng vùng, đúng mức cảnh báo cho mọi tổ hợp 1--3 vật cản đồng thời.
+    \item Khi mất MQTT, còi cục bộ vẫn bảo vệ được vùng nguy hiểm; khi có lại mạng, màn hình tự đồng bộ $\le$ 5\,s.
+    \item Toàn bộ cấu hình thay đổi chỉ cần sửa \code{Config.h} (chân, ngưỡng) mà không phải sửa logic.
+\end{enumerate}
+
+\section{Rủi ro và phương án dự phòng}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{6.4cm}p{8.6cm}@{}}
+\toprule
+\textbf{Rủi ro} & \textbf{Phương án dự phòng} \\
+\midrule
+Crosstalk giữa 6 cảm biến & Quét tuần tự + randomize trigger (Ch. 13). \\
+Cảm biến hỏng giữa đường & Báo lỗi rõ trên dashboard; giữ cảnh báo vùng lân cận. \\
+Mất Wi-Fi/MQTT & Còi cục bộ độc lập; màn hình giữ bản sao cục bộ. \\
+Nhiễu điện từ từ xe & Dây bọc, cáp xoắn, tách xa cao áp; tụ lọc nguồn. \\
+Ngưỡng lệch giữa firmware/JS & Một nguồn cấu hình duy nhất + sinh mã tự động (Ch. 14). \\
+\bottomrule
+\end{tabular}
+\caption{Rủi ro và phương án dự phòng.}
+\label{tab:risks}
+\end{table}

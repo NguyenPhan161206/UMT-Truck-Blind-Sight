@@ -1,0 +1,1477 @@
+% =====================================================================
+% PHẦN II — Phân tích chi tiết hệ thống hiện tại
+% =====================================================================
+
+\part{Phân tích chi tiết hệ thống hiện tại}
+
+% =====================================================================
+\chapter{Kiến trúc tổng thể và cây thư mục}
+
+\section{Luồng dữ liệu end-to-end}
+
+Hệ thống gồm ba lớp chính nối tiếp nhau qua MQTT. Hình~\ref{fig:dataflow} mô tả luồng dữ liệu:
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1.1cm,
+    box/.style={rectangle, rounded corners, draw=black!70, thick,
+                 minimum width=7.2cm, minimum height=1cm,
+                 align=center, fill=blue!6},
+    lbl/.style={font=\footnotesize\itshape, align=center}
+]
+\node[box] (sensor) {Cảm biến siêu âm JSN-SR04T\\\footnotesize (hiện tại 2 cảm biến, kiến trúc hỗ trợ tối đa 6)};
+\node[box, below=of sensor] (node1) {ESP32-S3 Sensor Node\\\footnotesize \code{firmware/sensor-node} — đo, lọc, còi báo cục bộ};
+\node[box, below=of node1] (cloud) {CoreIoT Cloud (ThingsBoard)\\\footnotesize Rule-Chain tính ngưỡng WARNING/DANGER};
+\node[box, below=of cloud] (node2) {Waveshare Screen Node\\\footnotesize \code{firmware/waveshare-screen} — dashboard LVGL 800×480};
+
+\draw[-{Latex[length=2.5mm]}, thick] (sensor) -- node[lbl, right] {Trig/Echo GPIO} (node1);
+\draw[-{Latex[length=2.5mm]}, thick] (node1) -- node[lbl, right] {Wi-Fi MQTT telemetry} (cloud);
+\draw[-{Latex[length=2.5mm]}, thick] (cloud) -- node[lbl, right] {MQTT Shared\\Attributes} (node2);
+\end{tikzpicture}
+\caption{Luồng dữ liệu hiện hành của hệ thống.}
+\label{fig:dataflow}
+\end{figure}
+
+\begin{enumerate}[nosep]
+    \item Cảm biến JSN-SR04T đo khoảng cách, gửi xung Echo về \code{sensor-node}.
+    \item \code{sensor-node} lọc nhiễu (Cluster + EMA), điều khiển buzzer cục bộ, và publish JSON lên CoreIoT qua MQTT telemetry (2\,Hz).
+    \item Rule-Chain trên CoreIoT tính trạng thái cảnh báo, đổi chủ thể tin sang màn hình và đẩy xuống qua Shared Attributes.
+    \item \code{waveshare-screen} nhận dữ liệu, cập nhật dashboard LVGL trong cabin.
+\end{enumerate}
+
+\section{Bảng tra cứu mã nguồn}
+
+Mọi listing trong phần này đều kèm trích dẫn ``Nguồn: \code{<thư mục>/<tệp>:<dòng>}'' để người đọc mở đúng tệp. Bảng~\ref{tab:srcdir} tóm tắt vị trí các tệp chính:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Khu vực} & \textbf{Tệp nguồn} & \textbf{Phân hệ} \\
+\midrule
+\code{firmware/sensor-node/include/} & \code{Config.h}, \code{CoreiotConfig.h}, \code{UltrasonicSensor.h}, \code{DistanceFilter.h}, \code{SharedState.h}, \code{CoreiotClient.h} & sensor-node \\
+\code{firmware/sensor-node/src/} & \code{main.cpp}, \code{UltrasonicSensor.cpp}, \code{DistanceFilter.cpp}, \code{SharedState.cpp}, \code{CoreiotClient.cpp} & sensor-node \\
+\midrule
+\code{firmware/waveshare-screen/src/} & \code{main.c} & waveshare-screen \\
+\code{firmware/waveshare-screen/src/bsp/} & \code{waveshare\_rgb\_lcd\_port.h/.c} & waveshare-screen \\
+\code{firmware/waveshare-screen/components/} & \code{sensor\_model/}, \code{coreiot\_client/}, \code{ui\_dashboard/} & waveshare-screen \\
+\midrule
+\code{cloud/coreiot/rule\_chain/} & \code{supersonic\_rule\_chain.json} & CoreIoT (Rule-Chain) \\
+\code{tools/} & \code{test\_mqtt\_coreiot.py} (mô phỏng telemetry), \code{plot\_ultrasonic\_distance.py} & công cụ hỗ trợ \\
+\bottomrule
+\end{tabular}
+\caption{Ánh xạ thư mục mã nguồn.}
+\label{tab:srcdir}
+\end{table}
+
+Hình~\ref{fig:architecture-idea} là sơ đồ ý tưởng ban đầu của nhóm (6 cảm biến bao quanh xe và cảnh báo cho người đi đường) — đây là mục tiêu của dự án hoàn chỉnh ở Phần III.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{architecture.png}
+    \caption{Sơ đồ ý tưởng ban đầu: 6 cảm biến bao quanh xe, cảnh báo cho tài xế và người đi đường.}
+    \label{fig:architecture-idea}
+\end{figure}
+
+\section{Cây thư mục repository đầy đủ}
+
+Cấu trúc thư mục của repository \code{supersonic-warning-system}:
+
+\begin{lstlisting}[language={},numbers=none]
+supersonic-warning-system/
+|-- .agents/                      # Custom skills cho AI agent (dev tooling)
+|   `-- skills/
+|       |-- cross_device_reconfig/
+|       |-- esp32_screen_debug/
+|       `-- lvgl_v9_warning_display/
+|-- .gitignore
+|-- .gitmodules                   # Khai bao 2 submodule trong reference/
+|-- .vscode/
+|-- AGENTS.template.md            # Template cau hinh moi truong cho AI agent
+|-- CHANGELOG.md                  # Lich su thay doi theo moc thoi gian
+|-- CONTRIBUTING.md               # Quy trinh Git, quy uoc commit, coding rules
+|-- README.md                     # Tong quan va quick start
+|-- SECURITY.md                   # Van de bao mat da biet
+|-- cloud/
+|   `-- coreiot/rule_chain/
+|       `-- supersonic_rule_chain.json
+|-- config/
+|   |-- keys.template.json        # Template secret keys (tracked)
+|   `-- keys.json                 # Token local (gitignored)
+|-- docs/
+|   |-- API_GUIDE.md
+|   |-- README.md
+|   |-- adr/                      # 4 Architecture Decision Records
+|   |-- architecture/
+|   `-- logs/                     # Nhat ky trien khai theo chu de
+|-- firmware/
+|   |-- sensor-node/              # Firmware node cam bien (Arduino)
+|   `-- waveshare-screen/         # Firmware man hinh (ESP-IDF thuan)
+|-- prototypes/
+|   |-- pulse-read-prototype/
+|   `-- water-level-uart/
+|-- reference/                    # Submodule ma nguon vendor
+|   |-- esp-faq/
+|   `-- lcd-example/
+|-- report/                       # Bao cao ky thuat (LaTeX + PDF + hinh anh)
+|-- tools/
+|   |-- plot_ultrasonic_distance.py
+|   `-- test_mqtt_coreiot.py
+\end{lstlisting}
+
+\section{Ý nghĩa từng thư mục và file gốc}
+
+\begin{description}[nosep]
+    \item[\code{firmware/}] Chứa hai firmware chính thức. Mỗi firmware là một dự án PlatformIO độc lập với \code{platformio.ini}, \code{boards/}, \code{src/}, \code{include/}.
+    \item[\code{cloud/}] Cấu hình nền tảng đám mây. \code{cloud/coreiot/rule\_chain/} chứa Rule-Chain ThingsBoard dạng JSON để import vào CoreIoT.
+    \item[\code{prototypes/}] Firmware thử nghiệm/nghiên cứu chưa đưa vào sản xuất: đọc xung Trig/Echo thủ công và đo mực nước qua UART.
+    \item[\code{tools/}] Công cụ Python hỗ trợ kiểm thử MQTT và vẽ đồ thị dữ liệu cảm biến thời gian thực.
+    \item[\code{docs/}] Toàn bộ tài liệu kỹ thuật: hướng dẫn API, quyết định kiến trúc (ADR), nhật ký triển khai, schema dữ liệu.
+    \item[\code{report/}] Báo cáo kỹ thuật (file này) gồm mã nguồn LaTeX, PDF và hình ảnh minh họa.
+    \item[\code{reference/}] Submodule mã nguồn vendor: ví dụ Waveshare cho màn hình và ESP-FAQ của Espressif.
+    \item[\code{config/}] Quản lý khóa bí mật. \code{keys.template.json} được theo dõi; \code{keys.json} chứa token thật và bị \code{.gitignore}.
+    \item[\code{.agents/skills/}] Các "skill" cho AI agent: quét môi trường máy mới, chẩn đoán màn hình, tra cứu kiến trúc LVGL.
+    \item[\code{.gitmodules}] Khai báo hai submodule trong \code{reference/}.
+    \item[\code{AGENTS.template.md}] Template cấu hình môi trường cho AI agent làm việc xuyên thiết bị (cổng COM, đường dẫn IDF, key).
+    \item[\code{CONTRIBUTING.md}] Quy trình đóng góp: git workflow, quy ước commit, quy tắc code, quy tắc ghi log.
+    \item[\code{SECURITY.md}] Các vấn đề bảo mật đã biết (token hardcode, MQTT không TLS) và cách báo lỗi.
+    \item[\code{CHANGELOG.md}] Tóm tắt thay đổi theo mốc thời gian (định dạng Keep a Changelog).
+\end{description}
+
+% =====================================================================
+\chapter{Phân tích chi tiết \code{firmware/sensor-node}}
+
+\section{Cấu trúc dự án}
+
+\begin{lstlisting}[language={},numbers=none]
+firmware/sensor-node/
+|-- boards/yolo_uno.json      # Dinh nghia board ESP32-S3
+|-- platformio.ini            # env: yolo_uno, framework = arduino
+|-- include/
+|   |-- Config.h              # Cau hinh phan cung & tham so loc
+|   |-- CoreiotConfig.h       # Cau hinh WiFi/MQTT/CoreIoT
+|   |-- DistanceFilter.h      # Bo loc Cluster + EMA
+|   |-- CoreiotClient.h       # Client MQTT CoreIoT
+|   |-- SharedState.h         # Trang thai dung chung giua cac task
+|   `-- UltrasonicSensor.h    # Lop dieu khien cam bien JSN-SR04T
+|-- src/
+|   |-- CoreiotClient.cpp
+|   |-- DistanceFilter.cpp
+|   |-- SharedState.cpp
+|   |-- UltrasonicSensor.cpp
+|   `-- main.cpp              # 4 task FreeRTOS + setup()
+\end{lstlisting}
+
+\code{platformio.ini} khai báo \code{framework = arduino}, \code{board = yolo\_uno}, tốc độ monitor 115200, các build flag \code{ARDUINO\_USB\_MODE=1}, \code{ARDUINO\_USB\_CDC\_ON\_BOOT=1} và thư viện \code{knolleary/PubSubClient@\string^2.8}.
+
+File \code{boards/yolo\_uno.json} định nghĩa board tùy chỉnh: MCU \code{esp32s3}, flash 8\,MB (QIO 80\,MHz), CPU 240\,MHz, variant \code{m5stack\_atoms3}, framework hỗ trợ cả \code{arduino} và \code{espidf}.
+
+\section{\code{include/Config.h} — cấu hình phần cứng và bộ lọc}
+
+File chứa toàn bộ hằng số cấu hình, không có logic. Các nhóm chính:
+
+\subsection{Kết nối mảng cảm biến}
+
+Mỗi cảm biến là một cặp chân \code{\{trigPin, echoPin\}} trong mảng \code{SENSOR\_PINS[]}:
+
+\begin{lstlisting}[language={}]
+static const SensorPinConfig SENSOR_PINS[] = {
+    {5, 6}, // Cam bien 0: S3 (truoc-trai, key left_front)
+    {7, 8}, // Cam bien 1: S5 (truoc-phai, key right_front)
+};
+static const size_t SENSOR_COUNT = 2;
+\end{lstlisting}
+\emph{Nguồn: \code{firmware/sensor-node/include/Config.h:17} (mảng \code{SENSOR\_PINS[]}, \code{SENSOR\_COUNT}).}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lllp{7.0cm}@{}}
+\toprule
+\textbf{Hằng số} & \textbf{Giá trị} & \textbf{Đơn vị} & \textbf{Ý nghĩa} \\
+\midrule
+\code{SOUND\_SPEED\_CM\_PER\_US} & 0.0343 & cm/$\mu$s & Vận tốc âm thanh quy đổi \\
+\code{MIN\_DISTANCE\_CM} & 25 & cm & Giới hạn dưới vùng đo (vùng mù) \\
+\code{MAX\_DISTANCE\_CM} & 500 & cm & Giới hạn trên vùng đo \\
+\code{ECHO\_TIMEOUT\_US} & 40000 & $\mu$s & Timeout chờ xung Echo (5\,m) \\
+\code{ECHO\_LOW\_TIMEOUT\_US} & 5000 & $\mu$s & Chờ Echo về LOW trước lần đo mới \\
+\code{TRIGGER\_LOW\_US} / \code{TRIGGER\_HIGH\_US} & 5 / 20 & $\mu$s & Độ rộng xung Trig \\
+\code{MEASURE\_INTERVAL\_MS} & 100 & ms & Chu kỳ đo cảm biến \\
+\bottomrule
+\end{tabular}
+\caption{Cấu hình cảm biến trong \code{Config.h}.}
+\end{table}
+
+\subsection{Tham số bộ lọc}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llp{8.2cm}@{}}
+\toprule
+\textbf{Hằng số} & \textbf{Giá trị} & \textbf{Ý nghĩa} \\
+\midrule
+\code{HISTORY\_SIZE} & 9 & Số mẫu RAW gần nhất lưu lại \\
+\code{MIN\_SAMPLES\_TO\_FILTER} & 5 & Số mẫu tối thiểu để bắt đầu lọc \\
+\code{MIN\_CLUSTER\_SIZE} & 5 & Cụm hợp lệ phải chiếm $\geq 5/9$ mẫu \\
+\code{BASE\_CLUSTER\_TOLERANCE\_CM} & 8 & Dung sai cụm cơ bản \\
+\code{CLUSTER\_TOLERANCE\_RATIO} & 0.08 & Tỉ lệ dung sai theo khoảng cách \\
+\code{EMA\_ALPHA} & 0.30 & Hệ số làm mượt EMA \\
+\code{MIN\_JUMP\_THRESHOLD\_CM} & 30 & Ngưỡng bước nhảy cơ bản \\
+\code{JUMP\_THRESHOLD\_RATIO} & 0.25 & Tỉ lệ bước nhảy theo khoảng cách \\
+\code{JUMP\_CONFIRM\_COUNT} & 3 & Số lần xác nhận bước nhảy \\
+\code{BASE\_JUMP\_TOLERANCE\_CM} & 12 & Dung sai xác nhận bước nhảy \\
+\code{JUMP\_TOLERANCE\_RATIO} & 0.10 & Tỉ lệ dung sai bước nhảy \\
+\code{RESET\_AFTER\_INVALID} & 15 & Số lỗi liên tiếp để reset bộ lọc \\
+\bottomrule
+\end{tabular}
+\caption{Tham số bộ lọc Cluster + EMA trong \code{Config.h}.}
+\label{tab:filter-params}
+\end{table}
+
+\subsection{Cấu hình buzzer}
+
+\code{BUZZER\_PIN = 48}; \code{BUZZER\_WARNING\_DISTANCE\_CM = 50} (kêu 3\,s/lần); \code{BUZZER\_DANGER\_DISTANCE\_CM = 20} (kêu 1\,s/lần); \code{BUZZER\_BEEP\_ON\_MS = 120}.
+
+\section{\code{include/CoreiotConfig.h} — cấu hình mạng}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Hằng số} & \textbf{Giá trị} & \textbf{Ý nghĩa} \\
+\midrule
+\code{COREIOT\_WIFI\_SSID} & \code{"HCMUT-MEETING"} & Tên mạng Wi-Fi \\
+\code{COREIOT\_WIFI\_PASS} & \code{"hcmut@meeting"} & Mật khẩu Wi-Fi \\
+\code{COREIOT\_MQTT\_HOST} & \code{"app.coreiot.io"} & Broker MQTT \\
+\code{COREIOT\_MQTT\_PORT} & 1883 & Cổng MQTT (không TLS) \\
+\code{COREIOT\_MQTT\_TOKEN} & (token) & Access token thiết bị \\
+\code{COREIOT\_MQTT\_CLIENT\_ID} & \code{"sensor-node-s3-s5"} & Client ID \\
+\code{COREIOT\_TELEMETRY\_TOPIC} & \code{"v1/devices/me/telemetry"} & Topic telemetry \\
+\code{COREIOT\_PUBLISH\_INTERVAL\_MS} & 500 & Chu kỳ publish (2\,Hz) \\
+\code{COREIOT\_MQTT\_RETRY\_INTERVAL\_MS} & 3000 & Thời gian giữa các lần thử kết nối lại \\
+\bottomrule
+\end{tabular}
+\caption{Cấu hình kết nối CoreIoT.}
+\label{tab:coreiot-config}
+\end{table}
+
+\textbf{Lưu ý bảo mật}: Wi-Fi password và access token nằm trực tiếp trong mã nguồn (xem Chương 11). Token trong file này phải trùng với \code{SENSOR\_NODE\_DEVICE\_TOKEN} trong \code{config/keys.json}.
+
+\section{\code{include/UltrasonicSensor.h} và \code{src/UltrasonicSensor.cpp}}
+
+\subsection{struct \code{SensorReading}}
+
+\begin{lstlisting}[language={}]
+struct SensorReading {
+    uint32_t durationUs;   // do rong xung Echo (us)
+    float distanceCm;      // khoang cach tinh duoc
+    const char* error;     // nullptr neu hop le, nguoc lai ly do reject
+};
+\end{lstlisting}
+\emph{Nguồn: \code{firmware/sensor-node/include/UltrasonicSensor.h} (struct \code{SensorReading}).}
+
+\subsection{Các hàm}
+
+\begin{description}[nosep]
+    \item[\code{begin(trigPin, echoPin)}] Cấu hình chân, tạo binary semaphore, gắn ISR ngắt ngoài qua \code{attachInterruptArg} (chế độ \code{CHANGE}) để bắt cả cạnh lên và cạnh xuống của xung Echo.
+    \item[\code{waitEchoLow(timeoutUs)}] Chờ Echo về mức thấp trước khi phát Trigger, dùng \code{vTaskDelay(1)} để nhường CPU.
+    \item[\code{readOnce()}] Trình tự: chờ Echo LOW $\rightarrow$ xóa semaphore cũ $\rightarrow$ phát Trigger (LOW 5\,$\mu$s $\rightarrow$ HIGH 20\,$\mu$s $\rightarrow$ LOW) $\rightarrow$ chờ ISR báo hiệu qua \code{xSemaphoreTake(timeout)} $\rightarrow$ tính khoảng cách theo công thức~\eqref{eq:distance} $\rightarrow$ loại mẫu ngoài vùng 25–500\,cm.
+\end{description}
+
+Code (rút gọn) của \code{begin()}, \code{waitEchoLow()} và \code{readOnce()}:
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{begin}/\code{waitEchoLow}/\code{readOnce}. Nguồn: \code{firmware/sensor-node/src/UltrasonicSensor.cpp:4--54}.}, label={lst:us-readonce}]
+void UltrasonicSensor::begin(uint8_t trigPin, uint8_t echoPin) {
+    _trigPin = trigPin; _echoPin = echoPin;
+    pinMode(_trigPin, OUTPUT);
+    pinMode(_echoPin, INPUT);
+    _echoSemaphore = xSemaphoreCreateBinary();
+    attachInterruptArg(digitalPinToInterrupt(_echoPin),
+                       &UltrasonicSensor::onEchoChange, this, CHANGE);
+}
+
+bool UltrasonicSensor::waitEchoLow(uint32_t timeoutUs) {
+    uint32_t startMs = millis();
+    while (digitalRead(_echoPin) == HIGH) {          // Echo con cao thi cho
+        if (millis() - startMs >= timeoutUs / 1000) return false;
+        vTaskDelay(1);                               // nhuong CPU cho task khac
+    }
+    return true;
+}
+
+SensorReading UltrasonicSensor::readOnce() {
+    SensorReading reading = {0};
+    if (!waitEchoLow(ECHO_LOW_TIMEOUT_US)) {
+        reading.error = "Echo bi giu HIGH truoc khi Trigger";
+        return reading;
+    }
+    xSemaphoreTake(_echoSemaphore, 0);               // xoa tin hieu cu con sot
+
+    digitalWrite(_trigPin, LOW);  delayMicroseconds(TRIGGER_LOW_US);
+    digitalWrite(_trigPin, HIGH); delayMicroseconds(TRIGGER_HIGH_US);
+    digitalWrite(_trigPin, LOW);                     // phat xung 20 us
+
+    TickType_t timeoutTicks = pdMS_TO_TICKS((ECHO_TIMEOUT_US / 1000) + 1);
+    if (xSemaphoreTake(_echoSemaphore, timeoutTicks) != pdTRUE) {
+        reading.error = "Khong nhan duoc Echo hop le (timeout)";
+        return reading;
+    }
+    reading.durationUs = _echoDurationUs;
+    reading.distanceCm = _echoDurationUs * SOUND_SPEED_CM_PER_US / 2.0f;
+    if (reading.distanceCm < MIN_DISTANCE_CM) reading.error = "Vung mu < 25 cm";
+    if (reading.distanceCm > MAX_DISTANCE_CM) reading.error = "Vuot 500 cm";
+    return reading;
+}
+\end{lstlisting}
+
+\subsection{ISR \code{onEchoChange}}
+
+ISR tĩnh dùng chung cho mọi instance, nhận instance qua tham số \code{arg}:
+\begin{itemize}[nosep]
+    \item Cạnh lên: ghi \code{micros()} vào \code{\_echoRiseUs} (biến \code{volatile}).
+    \item Cạnh xuống: tính \code{\_echoDurationUs = micros() - \_echoRiseUs}, gọi \code{xSemaphoreGiveFromISR} và \code{portYIELD\_FROM\_ISR()} nếu cần.
+\end{itemize}
+Toàn bộ ISR không gọi hàm blocking hay \code{Serial}.
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{onEchoChange} — ISR ngắt ngoài (cạnh lên/xuống). Nguồn: \code{firmware/sensor-node/src/UltrasonicSensor.cpp:20}.}, label={lst:us-isr}]
+void IRAM_ATTR UltrasonicSensor::onEchoChange(void *arg) {
+    UltrasonicSensor *self = static_cast<UltrasonicSensor *>(arg);
+
+    if (digitalRead(self->_echoPin) == HIGH) {
+        self->_echoRiseUs = micros();          // canh len: bat dau dem gio
+    } else {
+        self->_echoDurationUs = micros() - self->_echoRiseUs;  // canh xuong
+
+        BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+        xSemaphoreGiveFromISR(self->_echoSemaphore, &xHigherPriorityTaskWoken);
+        if (xHigherPriorityTaskWoken == pdTRUE) {
+            portYIELD_FROM_ISR();              // nhuong CPU ngay
+        }
+    }
+}
+\end{lstlisting}
+
+\section{\code{include/DistanceFilter.h} và \code{src/DistanceFilter.cpp}}
+
+\subsection{struct \code{FilterResult}}
+
+\begin{lstlisting}[language={}]
+struct FilterResult {
+    bool hasCluster;      // co cum hop le hay khong
+    float clusterCm;      // tam cum
+    int clusterCount;     // so phieu cua cum
+    bool hasSpread;       // co tinh do phan tan
+    float clusterSpreadCm;// do phan tan (max - min)
+    bool hasOutput;       // co ket qua on dinh
+    float outputCm;       // ket qua on dinh
+    const char *status;   // WARMUP|NO_CLUSTER|INIT|OK|HOLD_JUMP|ACCEPT_JUMP
+};
+\end{lstlisting}
+\emph{Nguồn: \code{firmware/sensor-node/include/DistanceFilter.h} (struct \code{FilterResult}).}
+
+\subsection{Các hàm nội bộ (namespace ẩn)}
+
+\begin{description}[nosep]
+    \item[\code{sortedMedian(values, count)}] Trung vị bằng insertion sort tại chỗ (mảng rất nhỏ, không dùng STL).
+    \item[\code{getClusterTolerance(center)}] Dung sai cụm $= \max(8,\; 0{,}08 \cdot \text{center})$.
+    \item[\code{getJumpThreshold / getJumpTolerance}] Ngưỡng và dung sai bước nhảy tương tự, theo tỉ lệ 25\% và 10\%.
+    \item[\code{findBestCluster(values, count, hasReference, reference)}] Duyệt từng mẫu làm ứng viên tâm cụm, đếm số mẫu trong dung sai, chọn cụm tốt nhất theo thứ tự ưu tiên: nhiều phiếu $\rightarrow$ độ phân tán nhỏ $\rightarrow$ gần kết quả cũ.
+\end{description}
+
+Code (rút gọn) của \code{getClusterTolerance()} và vòng chọn cụm trong \code{findBestCluster()}:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Các hàm nội bộ — dung sai cụm và \code{findBestCluster}. Nguồn: \code{firmware/sensor-node/src/DistanceFilter.cpp:37,73}.}, label={lst:df-cluster}]
+float getClusterTolerance(float centerCm) {
+    float t = centerCm * CLUSTER_TOLERANCE_RATIO;   // 8% khoang cach
+    return t < BASE_CLUSTER_TOLERANCE_CM ? BASE_CLUSTER_TOLERANCE_CM : t;
+}
+
+ClusterSearchResult findBestCluster(const float *values, size_t count,
+                                    bool hasReference, float referenceCm) {
+    if (count < (size_t)MIN_SAMPLES_TO_FILTER) { best.found = false; return best; }
+
+    for (size_t c = 0; c < count; ++c) {            // moi mau lam tam ung vien
+        float tol = getClusterTolerance(values[c]);
+        size_t memberCount = 0;
+        for (size_t v = 0; v < count; ++v)
+            if (fabsf(values[v] - values[c]) <= tol) members[memberCount++] = values[v];
+
+        // tinh center = median, spread = max - min, referenceDifference = |center - stable|
+        if (memberCount > bestMemberCount)                  replaceBest = true;
+        else if (memberCount == bestMemberCount && spread < bestSpread)
+            replaceBest = true;                             // cum chat hon
+        else if (memberCount == bestMemberCount && |spread - bestSpread| < 0.001f
+                 && referenceDifference < bestReferenceDifference)
+            replaceBest = true;                             // gan ket qua cu hon
+    }
+    if (bestMemberCount < (size_t)MIN_CLUSTER_SIZE) best.found = false;
+    else { best.found = true; best.center = bestCenter; }
+    return best;
+}
+\end{lstlisting}
+
+\subsection{Phương thức của lớp \code{DistanceFilter}}
+
+\begin{description}[nosep]
+    \item[\code{reset()}] Xóa lịch sử, kết quả ổn định và ứng viên bước nhảy.
+    \item[\code{process(rawDistanceCm)}] Thuật toán chính (mục~\ref{sec:cluster-ema}): thêm mẫu vào lịch sử, nếu chưa đủ \code{MIN\_SAMPLES\_TO\_FILTER} trả về \code{WARMUP}; tìm cụm; nếu không có cụm $\rightarrow$ \code{NO\_CLUSTER}; nếu chưa có kết quả ổn định $\rightarrow$ \code{INIT}; nếu cụm nằm trong ngưỡng $\rightarrow$ cập nhật EMA và trả \code{OK}; nếu là bước nhảy $\rightarrow$ tăng bộ đếm xác nhận, trả \code{HOLD\_JUMP} cho tới khi đủ 3 lần rồi \code{ACCEPT\_JUMP} (thay lịch sử bằng cụm mới).
+    \item[\code{getStable(out)}] Đọc kết quả ổn định gần nhất.
+\end{description}
+
+Code (rút gọn) của \code{process()} — thuật toán chính của bộ lọc:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Thuật toán \code{DistanceFilter::process()}. Nguồn: \code{firmware/sensor-node/src/DistanceFilter.cpp:266}.}, label={lst:df-process}]
+FilterResult DistanceFilter::process(float rawDistanceCm) {
+    FilterResult result; result.status = "WARMUP";
+    addToHistory(rawDistanceCm);                      // vung dem tron (9 mau)
+
+    if (_historyCount < (size_t)MIN_SAMPLES_TO_FILTER) return result;  // chua du 5 mau
+
+    ClusterSearchResult cluster =
+        findBestCluster(_rawHistory, _historyCount, _hasStable, _stableDistanceCm);
+
+    if (!cluster.found) { clearJumpCandidate(); result.status = "NO_CLUSTER"; return result; }
+
+    if (!_hasStable) {                                 // lan dau co ket qua
+        _hasStable = true; _stableDistanceCm = cluster.center;
+        result.status = "INIT"; return result;
+    }
+
+    float jumpThresholdCm = getJumpThreshold(_stableDistanceCm);
+    if (fabsf(cluster.center - _stableDistanceCm) <= jumpThresholdCm) {
+        clearJumpCandidate();                          // cum gan, EMA lam muot
+        _stableDistanceCm = EMA_ALPHA * cluster.center
+                          + (1.0f - EMA_ALPHA) * _stableDistanceCm;
+        result.status = "OK";
+    } else if (updateJumpCandidate(cluster.center)) {  // xac nhan 3 lan lien tiep
+        _stableDistanceCm = _jumpCandidateCm;          // ACCEPT_JUMP
+        replaceHistoryWith(cluster.members, cluster.memberCount);
+    } else {
+        result.status = "HOLD_JUMP";                   // giu ket qua cu
+    }
+    result.hasOutput = true;
+    result.outputCm = _stableDistanceCm;
+    return result;
+}
+\end{lstlisting}
+
+Hai phương thức phụ trợ \code{reset()} và \code{getStable()} (toàn vẹn):
+
+\begin{lstlisting}[language={}, numbers=left, caption={DistanceFilter — \code{reset()} xóa trạng thái, \code{getStable()} đọc kết quả ổn định. Nguồn: \code{firmware/sensor-node/src/DistanceFilter.cpp:201,363}.}, label={lst:df-reset}]
+void DistanceFilter::reset()
+{
+    _historyCount = 0;
+    _hasStable = false;
+    _stableDistanceCm = 0.0f;
+    clearJumpCandidate();
+}
+
+bool DistanceFilter::getStable(float &outCm) const
+{
+    if (!_hasStable)
+        return false;
+    outCm = _stableDistanceCm;
+    return true;
+}
+\end{lstlisting}
+
+Mỗi cảm biến có một instance \code{DistanceFilter} riêng (mảng tĩnh, không dùng \code{std::vector}) để tránh cấp phát động.
+
+\section{\code{include/SharedState.h} và \code{src/SharedState.cpp}}
+
+Mô hình dữ liệu chia sẻ giữa các task, bảo vệ bằng 1 mutex:
+\begin{itemize}[nosep]
+    \item \code{sharedStateInit()} — tạo mutex (gọi trong \code{setup()}).
+    \item \code{sharedStateSet(index, distanceCm, valid)} — SensorTask ghi kết quả.
+    \item \code{sharedStateGet(index, \&distanceCm)} — task khác đọc; trả về \code{true} nếu giá trị hợp lệ.
+\end{itemize}
+Khóa được lấy với timeout 10\,ms để tránh chặn vô hạn.
+
+Code (rút gọn) của hai hàm ghi/đọc:
+
+\begin{lstlisting}[language={}, numbers=left, caption={SharedState — ghi/đọc dưới mutex, timeout 10\,ms. Nguồn: \code{firmware/sensor-node/src/SharedState.cpp:19,33}.}, label={lst:sharedstate}]
+void sharedStateSet(size_t i, float distanceCm, bool valid) {
+    if (i >= SENSOR_COUNT) return;
+    if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        s_distanceCm[i] = distanceCm;
+        s_valid[i] = valid;
+        xSemaphoreGive(s_mutex);
+    }
+}
+
+bool sharedStateGet(size_t i, float &distanceCm) {
+    if (i >= SENSOR_COUNT) return false;
+    bool valid = false;
+    if (xSemaphoreTake(s_mutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        distanceCm = s_distanceCm[i];
+        valid = s_valid[i];
+        xSemaphoreGive(s_mutex);
+    }
+    return valid;                    // true = gia tri hop le
+}
+\end{lstlisting}
+
+\section{\code{include/CoreiotClient.h} và \code{src/CoreiotClient.cpp}}
+
+Class mỏng bọc \code{WiFiClient} + \code{PubSubClient}:
+
+\begin{description}[nosep]
+    \item[\code{begin()}] Cấu hình MQTT server, bật Wi-Fi STA và gọi \code{WiFi.begin(ssid, pass)}.
+    \item[\code{ensureWifiConnected()}] Không gọi lại \code{WiFi.begin()} liên tục để tránh reset trạng thái đang kết nối nền của STA.
+    \item[\code{ensureMqttConnected()}] Thử kết nối MQTT mỗi \code{RETRY\_INTERVAL\_MS}, dùng token làm username, không password.
+    \item[\code{loop()}] Duy trì Wi-Fi/MQTT và gọi \code{PubSubClient::loop()}.
+    \item[\code{publishTelemetry(json)}] Publish JSON lên topic telemetry; trả \code{false} nếu chưa kết nối.
+\end{description}
+
+Code (rút gọn) của \code{ensureMqttConnected()} và \code{publishTelemetry()}:
+
+\begin{lstlisting}[language={}, numbers=left, caption={CoreiotClient — kết nối MQTT (token = username) và publish. Nguồn: \code{firmware/sensor-node/src/CoreiotClient.cpp:29,73}.}, label={lst:coreiot}]
+void CoreiotClient::ensureMqttConnected() {
+    if (s_mqttClient.connected()) return;
+    if (millis() - _lastMqttRetryMs < COREIOT_MQTT_RETRY_INTERVAL_MS) return;
+    _lastMqttRetryMs = millis();
+
+    // CoreIoT/ThingsBoard: access token = username, khong can password
+    s_mqttClient.connect(COREIOT_MQTT_CLIENT_ID, COREIOT_MQTT_TOKEN, nullptr);
+}
+
+bool CoreiotClient::publishTelemetry(const char *jsonPayload) {
+    if (!s_mqttClient.connected()) return false;
+    return s_mqttClient.publish(COREIOT_TELEMETRY_TOPIC, jsonPayload);
+}
+\end{lstlisting}
+
+\section{\code{src/main.cpp} — kiến trúc tác vụ FreeRTOS}
+
+\code{setup()} khởi tạo \code{sharedStateInit()} rồi tạo các task bằng \code{xTaskCreatePinnedToCore} (Bảng~\ref{tab:tasks-sensor}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lccc p{5.4cm}@{}}
+\toprule
+\textbf{Task} & \textbf{Stack} & \textbf{Priority} & \textbf{Core} & \textbf{Vai trò} \\
+\midrule
+\code{SensorTask} & 4096 & 2 & 1 & Đo + lọc từng cảm biến, ghi \code{SharedState} \\
+\code{AppTask} & 2048 & 1 & 1 & Ví dụ tiêu thụ dữ liệu song song (LED) \\
+\code{BuzzerTask} & 4096 & 1 & 1 & Điều khiển còi theo khoảng cách gần nhất \\
+\code{NetworkTask} & 4096 & 1 & 0 & Wi-Fi/MQTT, publish telemetry 2\,Hz \\
+\bottomrule
+\end{tabular}
+\caption{Tác vụ FreeRTOS trên \code{sensor-node}.}
+\label{tab:tasks-sensor}
+\end{table}
+
+\subsection{\code{sensorTask}}
+
+Khởi tạo từng cảm biến (\code{begin}) và bộ lọc (\code{reset}), chờ 500\,ms ổn định, rồi trong vòng lặp đo tuần tự từng cảm biến (tránh nhiễu âm học giữa các cảm biến khi trigger đồng thời):
+\begin{itemize}[nosep]
+    \item Nếu \code{readOnce()} trả \code{error}: tăng \code{s\_invalidCount}; sau \code{RESET\_AFTER\_INVALID} lần liên tiếp thì reset bộ lọc và báo mất tín hiệu.
+    \item Nếu hợp lệ: đưa qua \code{s\_filters[i].process()}, ghi \code{sharedStateSet} kết quả đã lọc.
+\end{itemize}
+Chu kỳ giữ đều bằng \code{vTaskDelayUntil(MEASURE\_INTERVAL\_MS = 100\,ms)}.
+
+Code (rút gọn) của vòng lặp đo:
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{sensorTask} — quét tuần tự từng cảm biến, 100\,ms/lượt. Nguồn: \code{firmware/sensor-node/src/main.cpp:62}.}, label={lst:sensortask}]
+static void sensorTask(void *pvParameters) {
+    for (size_t i = 0; i < SENSOR_COUNT; ++i) {
+        s_sensors[i].begin(SENSOR_PINS[i].trigPin, SENSOR_PINS[i].echoPin);
+        s_filters[i].reset();
+    }
+    vTaskDelay(pdMS_TO_TICKS(500));            // cho cam bien on dinh
+
+    TickType_t lastWakeTime = xTaskGetTickCount();
+    for (;;) {
+        for (size_t i = 0; i < SENSOR_COUNT; ++i) {   // tung cam bien mot, tranh crosstalk
+            SensorReading r = s_sensors[i].readOnce();
+            if (r.error != nullptr) {
+                if (++s_invalidCount[i] >= RESET_AFTER_INVALID) {
+                    s_filters[i].reset();
+                    sharedStateSet(i, 0.0f, false);   // mat tin hieu qua lau
+                    s_invalidCount[i] = 0;
+                }
+            } else {
+                s_invalidCount[i] = 0;
+                FilterResult res = s_filters[i].process(r.distanceCm);
+                sharedStateSet(i, res.outputCm, res.hasOutput);
+            }
+        }
+        vTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(MEASURE_INTERVAL_MS));
+    }
+}
+\end{lstlisting}
+
+\subsection{\code{appTask}}
+
+Ví dụ minh họa task tiêu thụ dữ liệu đã lọc: bật LED nếu bất kỳ cảm biến nào có khoảng cách < 50\,cm. Chu kỳ 50\,ms.
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{appTask} — minh họa task tiêu thụ dữ liệu song song. Nguồn: \code{firmware/sensor-node/src/main.cpp:161}.}, label={lst:apptask}]
+static void appTask(void *pvParameters) {
+    pinMode(LED_BUILTIN, OUTPUT);
+    for (;;) {
+        bool anyClose = false;
+        for (size_t i = 0; i < SENSOR_COUNT; ++i) {
+            float d;
+            if (sharedStateGet(i, d) && d < 50.0f) { anyClose = true; break; }
+        }
+        // CHI dung gia tri da loc (sharedStateGet), khong dung raw
+        digitalWrite(LED_BUILTIN, anyClose ? HIGH : LOW);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+\end{lstlisting}
+
+\subsection{\code{buzzerTask}}
+
+Lấy khoảng cách gần nhất trong các cảm biến hợp lệ:
+\begin{itemize}[nosep]
+    \item $d < 20$\,cm $\rightarrow$ period = 1000\,ms (DANGER).
+    \item $d \le 50$\,cm $\rightarrow$ period = 3000\,ms (WARNING).
+    \item Ngược lại $\rightarrow$ tắt còi.
+\end{itemize}
+Mỗi tiếng kêu dài 120\,ms; toàn bộ dùng \code{millis()} non-blocking.
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{buzzerTask} — còi theo khoảng cách gần nhất, chu kỳ 3000/1000\,ms. Nguồn: \code{firmware/sensor-node/src/main.cpp:197}.}, label={lst:buzzertask}]
+static void buzzerTask(void *pvParameters) {
+    pinMode(BUZZER_PIN, OUTPUT);
+    uint32_t lastBeepStartMs = 0; bool beeping = false;
+
+    for (;;) {
+        float nearest = 0; bool has = false;
+        for (size_t i = 0; i < SENSOR_COUNT; ++i) {
+            float d;
+            if (sharedStateGet(i, d) && (!has || d < nearest)) { nearest = d; has = true; }
+        }
+
+        uint32_t period = 0;                       // 0 = tat coi
+        if (has && nearest > 0) {
+            if (nearest < BUZZER_DANGER_DISTANCE_CM)
+                period = BUZZER_DANGER_PERIOD_MS;        // < 20 cm  -> 1 s/lan
+            else if (nearest <= BUZZER_WARNING_DISTANCE_CM)
+                period = BUZZER_WARNING_PERIOD_MS;       // <= 50 cm -> 3 s/lan
+        }
+
+        // non-blocking: bat 120 ms roi tat, dung millis() khong dung delay()
+        uint32_t now = millis();
+        if (period == 0) {
+            if (beeping) { digitalWrite(BUZZER_PIN, LOW); beeping = false; }
+        }
+        else if (!beeping && (now - lastBeepStartMs >= period)) {
+            digitalWrite(BUZZER_PIN, HIGH);
+            beeping = true;
+            lastBeepStartMs = now;
+        }
+        else if (beeping && (now - lastBeepStartMs >= BUZZER_BEEP_ON_MS)) {
+            digitalWrite(BUZZER_PIN, LOW);
+            beeping = false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+\end{lstlisting}
+
+\subsection{\code{networkTask}}
+
+Gọi \code{s\_coreiotClient.begin()} và \code{loop()} liên tục; mỗi \code{COREIOT\_PUBLISH\_INTERVAL\_MS = 500\,ms} đọc 2 cảm biến từ \code{SharedState} và publish JSON:
+\begin{lstlisting}[language={}]
+{"left_front":85.3,"right_front":142.0}
+\end{lstlisting}
+Key nào không hợp lệ thì \textbf{vắng mặt} trong payload (không gửi \code{null}).
+
+Code (rút gọn) của vòng lặp publish:
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{networkTask} — publish telemetry 2\,Hz từ giá trị đã lọc. Nguồn: \code{firmware/sensor-node/src/main.cpp:267}.}, label={lst:networktask}]
+static void networkTask(void *pvParameters) {
+    s_coreiotClient.begin();
+    uint32_t lastPublishMs = 0;
+
+    for (;;) {
+        s_coreiotClient.loop();                      // duy tri WiFi + MQTT
+        uint32_t now = millis();
+        if (now - lastPublishMs >= COREIOT_PUBLISH_INTERVAL_MS) {   // 500 ms
+            lastPublishMs = now;
+            float lf, rf;
+            bool hasLF = sharedStateGet(0, lf);
+            bool hasRF = sharedStateGet(1, rf);
+            char payload[96];
+            if (hasLF && hasRF)
+                snprintf(payload, sizeof(payload),
+                         "{\"left_front\":%.1f,\"right_front\":%.1f}", lf, rf);
+            else if (hasLF)
+                snprintf(payload, sizeof(payload), "{\"left_front\":%.1f}", lf);
+            else if (hasRF)
+                snprintf(payload, sizeof(payload), "{\"right_front\":%.1f}", rf);
+            s_coreiotClient.publishTelemetry(payload);
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+\end{lstlisting}
+
+% =====================================================================
+\chapter{Phân tích chi tiết \code{firmware/waveshare-screen}}
+
+\section{Tổng quan cấu trúc}
+
+\begin{lstlisting}[language={},numbers=none]
+firmware/waveshare-screen/
+|-- CMakeLists.txt              # -Wno-attributes, project(waveshare-screen)
+|-- boards/yolo_uno.json
+|-- build_and_flash.bat         # build / flash / monitor / all / clean
+|-- partitions.csv              # nvs, phy_init, factory
+|-- platformio.ini              # env: yolo_uno, framework = espidf
+|-- sdkconfig                   # Cau hinh da duyet
+|-- sdkconfig.defaults          # PSRAM octal, LVGL, FreeRTOS, log INFO
+|-- components/
+|   |-- coreiot_client/         # WiFi + MQTT ESP-IDF thuan
+|   |-- sensor_model/           # Mo hinh du lieu 6 cam bien (mutex)
+|   `-- ui_dashboard/           # Toan bo giao dien LVGL
+|-- src/
+|   |-- CMakeLists.txt          # idf_component_register(...)
+|   |-- bsp/
+|   |   |-- waveshare_rgb_lcd_port.c
+|   |   `-- waveshare_rgb_lcd_port.h
+|   |-- idf_component.yml       # lvgl, esp_lvgl_adapter, gt911, mqtt, cjson
+|   `-- main.c                  # app_main, networkTask, callbacks
+\end{lstlisting}
+
+Điểm đặc biệt: dự án dùng \code{framework = espidf} \textbf{thuần} (không Arduino) vì driver màn hình/LVGL 9.1/GT911 cần ESP-IDF $\geq 5.5$, trong khi PlatformIO chỉ cấp ESP-IDF 4.4.7 cho tổ hợp có Arduino. Chi tiết quyết định: ADR 0002 và Chương 10.
+
+\section{Các file build}
+
+\begin{description}[nosep]
+    \item[\code{CMakeLists.txt} (gốc)] Thêm tùy chọn \code{-Wno-attributes} (khắc phục xung đột macro của GCC 15) và gọi \code{project.cmake}.
+    \item[\code{partitions.csv}] 3 phân vùng: \code{nvs} (0x9000, 0x6000), \code{phy\_init} (0xf000, 0x1000), \code{factory} (0x10000, 0x3F0000 $\approx$ 3{,}9\,MB).
+    \item[\code{sdkconfig.defaults}] PSRAM \textbf{octal} 80\,MHz (XIP), FreeRTOS 1000\,Hz, LVGL với \code{LV\_COLOR\_DEPTH\_16}, font Montserrat 12/16/20/24/36, log INFO, \code{LV\_USE\_DEMO\_MUSIC}.
+    \item[\code{src/idf\_component.yml}] Khai báo component: \code{lvgl/lvgl \string^9.1.0}, \code{espressif/esp\_lvgl\_adapter}, \code{esp\_lcd\_touch\_gt911}, \code{espressif/mqtt}, \code{espressif/cjson}.
+    \item[\code{build\_and\_flash.bat}] Script tiện ích gọi \code{pio}: \code{build} / \code{flash COM9} / \code{monitor COM9} / \code{all COM9} / \code{clean}.
+\end{description}
+
+\section{\code{src/main.c}}
+
+\subsection{\code{app\_main()}}
+
+Thứ tự khởi tạo:
+\begin{enumerate}[nosep]
+    \item Khởi tạo BSP màn hình: \code{waveshare\_esp32\_s3\_rgb\_lcd\_init()} (panel + cảm ứng), bật đèn nền.
+    \item Khởi tạo LVGL adapter (\code{esp\_lv\_adapter\_init}) — task LVGL, stack 12\,kB trong PSRAM.
+    \item Đăng ký display RGB và touch (\code{esp\_lv\_adapter\_register\_display/touch}).
+    \item Khởi tạo dashboard UI trong khi giữ khóa LVGL vô hạn (\code{lock(-1)}) — không tranh chấp lúc này.
+    \item Tạo \code{networkTask} trên core 0.
+\end{enumerate}
+
+Code (rút gọn):
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{app\_main()} — khởi tạo BSP, LVGL adapter và dashboard. Nguồn: \code{firmware/waveshare-screen/src/main.c:129}.}, label={lst:appmain}]
+void app_main(void) {
+    esp_lcd_panel_handle_t panel_handle = NULL;
+    esp_lcd_touch_handle_t touch_handle = NULL;
+
+    // 1) BSP: RGB panel + cam ung GT911, bat den nen
+    ESP_ERROR_CHECK(waveshare_esp32_s3_rgb_lcd_init(
+        ESP_LV_ADAPTER_TEAR_AVOID_MODE_DEFAULT_RGB,
+        ESP_LV_ADAPTER_ROTATE_0, &panel_handle, &touch_handle));
+    ESP_ERROR_CHECK(waveshare_rgb_lcd_backlight_on());
+
+    // 2) LVGL adapter: task LVGL rieng, stack 12 kB trong PSRAM
+    esp_lv_adapter_config_t adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG();
+    adapter_cfg.task_stack_size = 12 * 1024;
+    adapter_cfg.stack_in_psram = true;
+    ESP_ERROR_CHECK(esp_lv_adapter_init(&adapter_cfg));
+
+    // 3) Dang ky display RGB + touch
+    lv_display_t *disp = esp_lv_adapter_register_display(&disp_config);
+    if (touch_handle) esp_lv_adapter_register_touch(&touch_config);
+
+    // 4) Khoi tao UI voi khoa vo han (chua co task LVGL chay song song)
+    ESP_ERROR_CHECK(esp_lv_adapter_start());
+    if (esp_lv_adapter_lock(-1) == ESP_OK) {
+        ui_dashboard_init();
+        esp_lv_adapter_unlock();
+    }
+
+    // 5) Task mang rieng tren core 0
+    xTaskCreatePinnedToCore(networkTask, "NetworkTask", 4096, NULL, 1, NULL, 0);
+}
+\end{lstlisting}
+
+\subsection{\code{networkTask}}
+
+Gọi \code{coreiot\_client\_set\_callbacks()} và \code{coreiot\_client\_init()} rồi tự xóa. \code{init()} không blocking: chỉ đăng ký event handler và trả về ngay.
+
+\begin{lstlisting}[language={}, numbers=left, caption={networkTask trên waveshare-screen (khởi tạo Wi-Fi/MQTT). Nguồn: \code{firmware/waveshare-screen/src/main.c:119}.}, label={lst:screen-net}]
+static void networkTask(void *pvParameters) {
+    (void)pvParameters;
+    coreiot_client_set_callbacks(on_wifi_status, on_mqtt_status, on_mqtt_data);
+    coreiot_client_init();     // khong blocking: chi dang ky event handler
+    vTaskDelete(NULL);
+}
+\end{lstlisting}
+
+\subsection{Các callback và cơ chế khóa LVGL}
+
+Ba callback được gọi từ task Wi-Fi/MQTT (không phải task LVGL):
+\begin{itemize}[nosep]
+    \item \code{on\_wifi\_status}: cập nhật trạng thái kết nối Wi-Fi + IP.
+    \item \code{on\_mqtt\_status}: cập nhật trạng thái MQTT.
+    \item \code{on\_mqtt\_data}: parse JSON bằng cJSON, ánh xạ các key (hỗ trợ cả cấp gốc và dạng lồng trong \code{values}), gọi các hàm update UI.
+\end{itemize}
+Mọi lời gọi UI từ callback đều được bọc trong \code{esp\_lv\_adapter\_lock(LV\_LOCK\_TIMEOUT\_TICKS)} với \code{LV\_LOCK\_TIMEOUT\_TICKS = pdMS\_TO\_TICKS(100)} — timeout có giới hạn để một task LVGL bị treo không làm chết toàn hệ thống.
+
+Code (rút gọn) của ba callback:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Callback \code{on\_wifi\_status}, \code{on\_mqtt\_status}, \code{on\_mqtt\_data} — mọi lời gọi UI nằm trong khóa LVGL. Nguồn: \code{firmware/waveshare-screen/src/main.c:33,41,49}.}, label={lst:callbacks}]
+static void on_wifi_status(bool is_connected, const char *ip) {
+    if (esp_lv_adapter_lock(LV_LOCK_TIMEOUT_TICKS) == ESP_OK) {
+        ui_dashboard_set_iot_status(is_connected, ip);
+        esp_lv_adapter_unlock();
+    }
+}
+
+static void on_mqtt_status(bool is_connected) {
+    if (esp_lv_adapter_lock(LV_LOCK_TIMEOUT_TICKS) == ESP_OK) {
+        ui_dashboard_set_iot_status(is_connected, NULL);
+        esp_lv_adapter_unlock();
+    }
+}
+
+static void on_mqtt_data(const char *topic, int topic_len,
+                         const char *payload, int payload_len) {
+    if (payload_len <= 0 || payload_len >= 512) return;
+
+    char buf[512];
+    memcpy(buf, payload, payload_len);
+    buf[payload_len] = '\0';                     // tao chuoi ket thuc null
+    cJSON *json = cJSON_Parse(buf);
+    if (json == NULL) return;
+
+    cJSON *values = cJSON_GetObjectItem(json, "values");   // ho tro dang long
+    if (esp_lv_adapter_lock(LV_LOCK_TIMEOUT_TICKS) == ESP_OK) {
+        for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+            cJSON *item = cJSON_GetObjectItem(json, k_sensor_json_keys[i]);
+            if (!item && values) item = cJSON_GetObjectItem(values, k_sensor_json_keys[i]);
+            if (item && cJSON_IsNumber(item))
+                ui_dashboard_update_sensor(i, (uint16_t)item->valuedouble);
+        }
+        // ... relay / warning_status / buzzer
+        esp_lv_adapter_unlock();
+    }
+    cJSON_Delete(json);
+}
+\end{lstlisting}
+
+\section{\code{src/bsp/waveshare\_rgb\_lcd\_port.h} và \code{.c}}
+
+\subsection{Bảng pinout RGB LCD}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lllp{7.5cm}@{}}
+\toprule
+\textbf{Tín hiệu} & \textbf{GPIO} & \textbf{Tín hiệu} & \textbf{GPIO} \\
+\midrule
+VSYNC & 3 & DATA0 & 14 \\
+HSYNC & 46 & DATA1 & 38 \\
+DE & 5 & DATA2 & 18 \\
+PCLK & 7 & DATA3 & 17 \\
+DATA4 & 10 & DATA5 & 39 \\
+DATA6 & 0 & DATA7 & 45 \\
+DATA8 & 48 & DATA9 & 47 \\
+DATA10 & 21 & DATA11 & 1 \\
+DATA12 & 2 & DATA13 & 42 \\
+DATA14 & 41 & DATA15 & 40 \\
+\bottomrule
+\end{tabular}
+\caption{Bảng chân RGB LCD (800×480, RGB565). Touch RST = GPIO4, I2C SCL = GPIO9, SDA = GPIO8.}
+\label{tab:rgb-pins}
+\end{table}
+
+Các hằng số quan trọng: \code{EXAMPLE\_LCD\_H\_RES = 800}, \code{V\_RES = 480}, pixel clock 16\,MHz, RGB565, \code{EXAMPLE\_RGB\_BOUNCE\_BUFFER\_SIZE = 800×10×2}.
+
+\subsection{Các hàm BSP}
+
+\begin{description}[nosep]
+    \item[\code{waveshare\_esp32\_s3\_rgb\_lcd\_init()}] Khởi tạo RGB panel (\code{esp\_lcd\_new\_rgb\_panel}), framebuffer trong PSRAM (số lượng lấy từ \code{esp\_lv\_adapter\_get\_required\_frame\_buffer\_count}); khởi tạo I2C bus bằng API mới \code{driver/i2c\_master.h}; khởi tạo cảm ứng GT911 (\code{esp\_lcd\_touch\_new\_i2c\_gt911}).
+    \item[\code{waveshare\_rgb\_lcd\_backlight\_on()}] Ghi thanh ghi CH422G qua I2C để bật đèn nền.
+\end{description}
+
+Code (rút gọn):
+
+\begin{lstlisting}[language={}, numbers=left, caption={BSP — bật đèn nền qua CH422G và khởi tạo RGB panel. Nguồn: \code{firmware/waveshare-screen/src/bsp/waveshare\_rgb\_lcd\_port.c:89,98}.}, label={lst:bsp}]
+esp_err_t waveshare_rgb_lcd_backlight_on(void) {
+    uint8_t write_buf = 0x1E;
+    ESP_ERROR_CHECK(i2c_master_init_if_needed());
+    ESP_ERROR_CHECK(ch422g_init_for_output());
+    return i2c_master_write_to_device_ng(0x38, &write_buf, 1);  // CH422G @ I2C 0x38
+}
+
+esp_err_t waveshare_esp32_s3_rgb_lcd_init(...) {
+    const uint8_t num_fbs = esp_lv_adapter_get_required_frame_buffer_count(tear_mode, rotation);
+
+    esp_lcd_rgb_panel_config_t panel_cfg = {
+        .timings = { .pclk_hz = 16 * 1000 * 1000, .h_res = 800, .v_res = 480, ... },
+        .num_fbs = num_fbs,
+        .bounce_buffer_size_px = 800 * 10 * 2,
+        .hsync_gpio_num = ..., .data_gpio_nums = { 14, 38, 18, ... },   // xem bang pinout
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panel_cfg, panel_handle));
+    // framebuffer cap phat trong PSRAM qua esp_lv_adapter
+
+    i2c_master_init_if_needed();                          // bus I2C cho CH422G + GT911
+    esp_lcd_touch_new_i2c_gt911(touch_cfg, touch_handle);
+    ...
+}
+\end{lstlisting}
+
+\section{\code{components/sensor\_model}}
+
+\subsection{enum và struct}
+
+\begin{lstlisting}[language={}]
+typedef enum {
+    SENSOR_ID_FRONT = 0,       // S1 - truoc, offset 0 do
+    SENSOR_ID_REAR = 1,        // S2 - sau, offset 180 do
+    SENSOR_ID_LEFT_FRONT = 2,  // S3 - trai-truoc, offset -90 do
+    SENSOR_ID_LEFT_REAR = 3,   // S4 - trai-sau, offset -90 do
+    SENSOR_ID_RIGHT_FRONT = 4, // S5 - phai-truoc, offset +90 do
+    SENSOR_ID_RIGHT_REAR = 5,  // S6 - phai-sau, offset +90 do
+} sensor_id_t;
+\end{lstlisting}
+
+\begin{lstlisting}[language={}]
+typedef struct {
+    uint16_t distance_cm;   // khoang cach
+    int16_t offset_deg;     // goc lap co dinh
+    bool is_stale;          // du lieu cu / chua cap nhat
+} sensor_reading_t;
+\end{lstlisting}
+\emph{Nguồn: \code{firmware/waveshare-screen/components/sensor\_model/include/sensor\_model.h:25--44} (enum \code{sensor\_id\_t}, struct \code{sensor\_reading\_t}).}
+
+\subsection{Các hàm}
+
+\begin{description}[nosep]
+    \item[\code{sensor\_model\_init()}] Tạo mutex, gán giá trị mặc định (0\,cm, góc lắp cố định, \code{is\_stale = true}).
+    \item[\code{sensor\_model\_set\_distance(id, cm)}] Kẹp giá trị trong 20–600\,cm, ghi vào mảng dưới mutex, xóa cờ stale.
+    \item[\code{sensor\_model\_get(id)}] / \code{get\_all(out[6])} Đọc dưới mutex.
+    \item[\code{sensor\_model\_classify(cm)}] Phân vùng nguy hiểm: \code{SAFE} ($>$100\,cm), \code{CAUTION} (30–100\,cm), \code{DANGER} ($<$30\,cm).
+\end{description}
+
+Code (rút gọn):
+
+\begin{lstlisting}[language={}, numbers=left, caption={sensor\_model — ghi có kẹp vùng đo và phân loại vùng nguy hiểm. Nguồn: \code{firmware/waveshare-screen/components/sensor\_model/sensor\_model.c:40,84}.}, label={lst:sensormodel}]
+void sensor_model_set_distance(sensor_id_t id, uint16_t distance_cm) {
+    if (id >= SENSOR_MODEL_COUNT || s_mutex == NULL) return;
+
+    if (distance_cm > SENSOR_RANGE_MAX_CM) distance_cm = SENSOR_RANGE_MAX_CM;
+    else if (distance_cm != 0 && distance_cm < SENSOR_RANGE_MIN_CM)
+        distance_cm = SENSOR_RANGE_MIN_CM;        // kep trong 20-600 cm
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_readings[id].distance_cm = distance_cm;
+    s_readings[id].is_stale = false;
+    xSemaphoreGive(s_mutex);
+}
+
+sensor_zone_t sensor_model_classify(uint16_t distance_cm) {
+    if (distance_cm < 30)  return SENSOR_ZONE_DANGER;    // do
+    if (distance_cm <= 100) return SENSOR_ZONE_CAUTION;  // vang
+    return SENSOR_ZONE_SAFE;                             // xanh
+}
+\end{lstlisting}
+
+\section{\code{components/coreiot\_client}}
+
+\subsection{\code{coreiot\_client\_init()}}
+
+Chuỗi khởi tạo ESP-IDF: \code{nvs\_flash\_init} $\rightarrow$ \code{esp\_netif\_init} $\rightarrow$ \code{esp\_event\_loop\_create\_default} $\rightarrow$ tạo STA $\rightarrow$ \code{esp\_wifi\_init/set\_mode/set\_config/start} $\rightarrow$ tạo esp-mqtt client và đăng ký event. Không blocking.
+
+\subsection{\code{wifi\_event\_handler}}
+
+Xử lý sự kiện: \code{WIFI\_EVENT\_STA\_START} (gọi \code{esp\_wifi\_connect()}), \code{WIFI\_EVENT\_STA\_DISCONNECTED} (báo callback, tự kết nối lại), \code{IP\_EVENT\_STA\_GOT\_IP} (báo callback với IP, khởi động MQTT).
+
+\subsection{\code{mqtt\_event\_handler}}
+
+\begin{itemize}[nosep]
+    \item \code{MQTT\_EVENT\_CONNECTED}: báo callback, subscribe \code{v1/devices/me/telemetry}, \code{v1/devices/me/attributes}, \code{v1/devices/me/attributes/response/+}; publish bản tin "reboot event".
+    \item \code{MQTT\_EVENT\_DISCONNECTED}: báo callback MQTT down.
+    \item \code{MQTT\_EVENT\_DATA}: cập nhật dấu thời gian dữ liệu mới, gọi callback dữ liệu với con trỏ topic/payload (payload \textbf{không kết thúc bằng null} — phải dùng \code{cJSON\_ParseWithLength}).
+\end{itemize}
+
+\subsection{Các hàm khác}
+
+\code{coreiot\_client\_publish\_telemetry(json)} — publish QoS 1; \code{coreiot\_client\_has\_recent\_data(max\_age\_ms)} — kiểm tra dữ liệu mới nhận trong khoảng thời gian cho phép.
+
+Code (rút gọn) của \code{coreiot\_client\_init()} — chuỗi khởi tạo ESP-IDF:
+
+\begin{lstlisting}[language={}, numbers=left, caption={\code{coreiot\_client\_init()} — chuỗi khởi tạo Wi-Fi STA + esp-mqtt. Nguồn: \code{firmware/waveshare-screen/components/coreiot\_client/coreiot\_client.c:113}.}, label={lst:coreiot-init}]
+void coreiot_client_init(void) {
+    nvs_flash_init();                       // NVS cho cau hinh WiFi/MQTT
+    esp_netif_init();
+    esp_event_loop_create_default();
+    esp_netif_create_default_wifi_sta();
+    esp_wifi_init(&WIFI_INIT_CONFIG_DEFAULT());
+
+    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                        wifi_event_handler, NULL, NULL);
+    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                        wifi_event_handler, NULL, NULL);
+
+    wifi_config_t wifi_cfg = { .sta = { .ssid = COREIOT_WIFI_SSID,
+                                        .password = COREIOT_WIFI_PASS } };
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg);
+    esp_wifi_start();                       // ket noi bat dau tu WIFI_EVENT_STA_START
+
+    esp_mqtt_client_config_t mqtt_cfg = {
+        .broker.address.uri = COREIOT_MQTT_BROKER_URI,
+        .credentials.username = COREIOT_MQTT_ACCESS_TOKEN,   // token = username
+    };
+    s_mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
+    esp_mqtt_client_register_event(s_mqtt_client, ESP_EVENT_ANY_ID,
+                                   mqtt_event_handler, NULL);
+}
+\end{lstlisting}
+
+Code (rút gọn) của hai event handler — kết nối lại tự động và nạp dữ liệu MQTT:
+
+\begin{lstlisting}[language={}, numbers=left, caption={coreiot\_client — \code{wifi\_event\_handler} (STA connect/got-IP) và \code{mqtt\_event\_handler} (connected/subscribe/data). Nguồn: \code{firmware/waveshare-screen/components/coreiot\_client/coreiot\_client.c:35,82}.}, label={lst:coreiot-events}]
+static void wifi_event_handler(void *arg, esp_event_base_t event_base,
+                               int32_t event_id, void *event_data) {
+    (void)arg;
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        s_wifi_connected = false;
+        if (s_wifi_cb) s_wifi_cb(false, NULL);
+        esp_wifi_connect();                 // tu dong ket noi lai
+    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        s_wifi_connected = true;
+        if (s_wifi_cb) s_wifi_cb(true, ip_str);
+        if (s_mqtt_client != NULL) esp_mqtt_client_start(s_mqtt_client);
+    }
+}
+
+static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
+                               int32_t event_id, void *event_data) {
+    esp_mqtt_event_handle_t event = event_data;
+    esp_mqtt_client_handle_t client = event->client;
+    switch ((esp_mqtt_event_id_t)event_id) {
+    case MQTT_EVENT_CONNECTED:
+        if (s_mqtt_cb) s_mqtt_cb(true);
+        esp_mqtt_client_subscribe(client, "v1/devices/me/telemetry", 1);
+        esp_mqtt_client_subscribe(client, "v1/devices/me/attributes", 1);
+        break;
+    case MQTT_EVENT_DISCONNECTED:
+        if (s_mqtt_cb) s_mqtt_cb(false);
+        break;
+    case MQTT_EVENT_DATA:
+        s_last_mqtt_rx_time_ms = esp_timer_get_time() / 1000;
+        if (s_data_cb)
+            s_data_cb(event->topic, event->topic_len,
+                      event->data, event->data_len);   // payload khong null-terminate
+        break;
+    default:
+        break;
+    }
+}
+\end{lstlisting}
+
+\section{\code{components/ui\_dashboard}}
+
+\subsection{Bảng màu (design tokens)}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llp{7.5cm}@{}}
+\toprule
+\textbf{Tên} & \textbf{Mã HEX} & \textbf{Công dụng} \\
+\midrule
+\code{COLOR\_BG} & 0x0F172A & Nền tối \\
+\code{COLOR\_PANEL} & 0x1E293B & Panel \\
+\code{COLOR\_ACCENT} & 0x38BDF8 & Màu nhấn \\
+\code{COLOR\_TEXT} & 0xF8FAFC & Văn bản \\
+\code{COLOR\_SAFE} & 0x00C853 & An toàn ($>$100\,cm) \\
+\code{COLOR\_CAUTION} & 0xFFD600 & Chú ý (30–100\,cm) \\
+\code{COLOR\_DANGER} & 0xFF1744 & Nguy hiểm ($<$30\,cm) \\
+\bottomrule
+\end{tabular}
+\caption{Bảng màu của dashboard.}
+\label{tab:colors}
+\end{table}
+
+\subsection{\code{ui\_dashboard\_init()}}
+
+Khởi tạo \code{sensor\_model}, lấy màn hình hoạt động, đặt nền, gọi \code{build\_header}, tạo vùng nội dung với \code{page\_collision} (sidebar trái + canvas giữa + sidebar phải) và \code{page\_system} (ẩn mặc định), gắn event cho 2 nút tab, tạo \code{lv\_timer} refresh 2\,s.
+
+\subsection{Các hàm build giao diện}
+
+\begin{description}[nosep]
+    \item[\code{build\_header}] Thanh tiêu đề: tên dashboard, 2 nút tab COLLISION/SYSTEM, badge Wi-Fi và MQTT.
+    \item[\code{build\_left\_sidebar}] Danh sách 6 dòng cảm biến (\code{S1 (Front)}...\code{S6 (R-Rear)}), nhóm ACTIONS gồm nút \code{Mute Alarm} (tạm ngừng nhấp nháy) và nút \code{Calibrate}.
+    \item[\code{build\_center\_canvas}] Sơ đồ xe 2D (thân xe 160×260, nhãn FRONT HOOD / CABIN / REAR TRUNK) và 6 cung cảm biến đặt theo sơ đồ No-Zone.
+    \item[\code{build\_right\_sidebar}] Trạng thái HAZARD (OVERALL), CROSSING RISK, SERVER STATUS (RELAY, BUZZER), LEGEND.
+    \item[\code{make\_arc}] Tạo \code{lv\_arc} bán kính 90, nửa góc mở 37° (gần với FOV 75° của cảm biến), định vị theo tọa độ layout.
+    \item[\code{arc\_set\_zone}] Đặt màu theo vùng; nếu \code{DANGER} và không bị mute thì chạy animation nhấp nháy (\code{lv\_anim} giữa \code{LV\_OPA\_COVER} và \code{LV\_OPA\_30}, chu kỳ 400\,ms, lặp vô hạn).
+    \item[\code{build\_system\_page}] Hai cột thông tin: DEVICE, NETWORK, CLOUD KEYS (token được che dấu bởi \code{mask\_secret}), FIRMWARE (app version, IDF version, ngày build), STORAGE (flash, heap, min heap), uptime (timer 2\,s).
+\end{description}
+
+Code (rút gọn) của \code{make\_arc} — cung tròn bán kính 90, nửa góc mở 37° (gần FOV 75° của cảm biến) và \code{ui\_dashboard\_init()} — điểm khởi tạo toàn bộ giao diện:
+
+\begin{lstlisting}[language={}, numbers=left, caption={ui\_dashboard — \code{make\_arc} tạo cung cảm biến theo No-Zone, \code{ui\_dashboard\_init} dựng 3 sidebar + 2 tab + timer 2\,s. Nguồn: \code{firmware/waveshare-screen/components/ui\_dashboard/ui\_dashboard.c:124,551}.}, label={lst:make-arc}]
+static lv_obj_t *make_arc(lv_obj_t *parent, int16_t local_x,
+                          int16_t local_y, int16_t mid_angle_deg) {
+    const int32_t radius = 90;
+    const int32_t half_fov = 37;      // ~75 deg / 2
+
+    lv_obj_t *arc = lv_arc_create(parent);
+    lv_obj_set_size(arc, radius, radius);
+    lv_obj_set_pos(arc, local_x - radius / 2, local_y - radius / 2);
+    lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+
+    int32_t start = (mid_angle_deg - half_fov + 360) % 360;
+    int32_t end   = (mid_angle_deg + half_fov + 360) % 360;
+    lv_arc_set_bg_angles(arc, start, end);
+    lv_arc_set_angles(arc, start, end);
+    lv_obj_set_style_arc_width(arc, 24, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(arc, LV_OPA_10, LV_PART_MAIN);
+    return arc;
+}
+
+void ui_dashboard_init(void) {
+    sensor_model_init();
+    memset(s_prev_distance_cm, 0, sizeof(s_prev_distance_cm));
+
+    s_screen = lv_screen_active();
+    lv_obj_set_style_bg_color(s_screen, lv_color_hex(COLOR_BG), 0);
+    build_header(s_screen);
+
+    lv_obj_t *content = lv_obj_create(s_screen);
+    lv_obj_set_size(content, LV_PCT(100), 440);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
+
+    s_page_collision = lv_obj_create(content);
+    build_left_sidebar(s_page_collision);
+    build_center_canvas(s_page_collision);
+    build_right_sidebar(s_page_collision);
+
+    s_page_system = build_system_page(content);
+    lv_obj_add_flag(s_page_system, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_add_event_cb(s_tab_btn_collision, tab_collision_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_tab_btn_system, tab_system_cb, LV_EVENT_CLICKED, NULL);
+    s_sys_info_timer = lv_timer_create(sys_info_timer_cb, 2000, NULL);
+}
+\end{lstlisting}
+
+Code (rút gọn) của \code{arc\_set\_zone} — tô màu và chạy nhấp nháy khi DANGER:
+
+\begin{lstlisting}[language={}, numbers=left, caption={ui\_dashboard — \code{arc\_set\_zone}: màu theo vùng + nhấp nháy khi DANGER. Nguồn: \code{firmware/waveshare-screen/components/ui\_dashboard/ui\_dashboard.c:99}.}, label={lst:arc-set-zone}]
+static void arc_set_zone(sensor_arc_t *a, sensor_zone_t zone) {
+    lv_obj_set_style_arc_color(a->arc, zone_color(zone), LV_PART_INDICATOR);
+
+    if (a->blink_running) {                     // dung animation cu truoc khi doi mau
+        lv_anim_delete(a->arc, blink_anim_cb);
+        a->blink_running = false;
+        lv_obj_set_style_arc_opa(a->arc, LV_OPA_COVER, LV_PART_INDICATOR);
+    }
+
+    if (zone == SENSOR_ZONE_DANGER && !s_alarm_muted) {
+        lv_anim_set_values(&a->blink_anim, LV_OPA_COVER, LV_OPA_30);
+        lv_anim_set_time(&a->blink_anim, 400);        // chu ky 400 ms
+        lv_anim_set_playback_time(&a->blink_anim, 400);
+        lv_anim_set_repeat_count(&a->blink_anim, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&a->blink_anim);
+        a->blink_running = true;
+    } else {
+        lv_obj_set_style_arc_opa(a->arc,
+            zone == SENSOR_ZONE_SAFE ? LV_OPA_60 : LV_OPA_80, LV_PART_INDICATOR);
+    }
+}
+\end{lstlisting}
+
+\subsection{Thuật toán \code{evaluate\_hazard}}
+
+\begin{enumerate}[nosep]
+    \item Đọc toàn bộ 6 cảm biến, tính vùng xấu nhất (\code{worst}) → hiển thị \code{OVERALL: SAFE/CAUTION/DANGER}.
+    \item \textbf{Heuristic xe cắt ngang} (\emph{crossing traffic}): nếu cảm biến trước ($S1$) có khoảng cách $<$ 150\,cm \textbf{và} một cảm biến bên thay đổi nhanh giữa hai lần đo ($|\Delta| \ge$ 40\,cm) thì báo \code{CROSSING TRAFFIC HAZARD} (phát hiện phương tiện lướt ngang hông xe).
+    \item Lưu khoảng cách trước đó cho chu kỳ sau.
+\end{enumerate}
+
+Code (rút gọn):
+
+\begin{lstlisting}[language={}, numbers=left, caption={ui\_dashboard — \code{evaluate\_hazard}: vùng xấu nhất + heuristic xe cắt ngang. Nguồn: \code{firmware/waveshare-screen/components/ui\_dashboard/ui\_dashboard.c:602}.}, label={lst:eval-hazard}]
+static void evaluate_hazard(void) {
+    sensor_reading_t readings[SENSOR_MODEL_COUNT];
+    sensor_model_get_all(readings);
+
+    sensor_zone_t worst = SENSOR_ZONE_SAFE;            // vung xau nhat trong 6
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        sensor_zone_t z = sensor_model_classify(readings[i].distance_cm);
+        if (z > worst) worst = z;
+    }
+    // hien thi "OVERALL: SAFE/CAUTION/DANGER" voi mau zone_color(worst)
+
+    // Heuristic xe cat ngang: S1 gan (< 150 cm) VA mot cam bien ben doi nhanh
+    bool front_close = readings[SENSOR_ID_FRONT].distance_cm < CROSSING_FRONT_THRESHOLD_CM;
+    bool side_changing_fast = false;
+    for (int i = SENSOR_ID_LEFT_FRONT; i <= SENSOR_ID_RIGHT_REAR; i++) {
+        int32_t delta = (int32_t)readings[i].distance_cm - (int32_t)s_prev_distance_cm[i];
+        if (delta < 0) delta = -delta;
+        if (delta >= CROSSING_DELTA_CM) side_changing_fast = true;   // 40 cm/chu ky
+    }
+    bool crossing = s_forced_crossing_warning || (front_close && side_changing_fast);
+    // hien thi "CROSSING TRAFFIC HAZARD" neu crossing
+
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++)
+        s_prev_distance_cm[i] = readings[i].distance_cm;   // luu cho chu ky sau
+}
+\end{lstlisting}
+
+\subsection{Các hàm cập nhật}
+
+\begin{description}[nosep]
+    \item[\code{ui\_dashboard\_update\_sensor(id, cm)}] Ghi vào \code{sensor\_model}, cập nhật dòng sidebar, cung arc (màu/nhấp nháy) và gọi \code{evaluate\_hazard}.
+    \item[\code{ui\_dashboard\_set\_iot\_status}] Cập nhật badge Wi-Fi/MQTT, hiển thị SSID (qua \code{esp\_wifi\_sta\_get\_ap\_info}) và RSSI.
+    \item[\code{ui\_dashboard\_set\_relay\_state(relay\_on, warning\_status)}] Hiển thị trạng thái relay và warning từ server.
+    \item[\code{ui\_dashboard\_set\_buzzer\_state(buzzer\_on)}] Hiển thị trạng thái còi.
+    \item[\code{ui\_dashboard\_set\_hazard\_warning}] Buộc bật cảnh báo cắt ngang (dành cho phát hiện người đi bộ).
+\end{description}
+
+Code (rút gọn) của hàm cập nhật chính — được gọi từ \code{on\_mqtt\_data}:
+
+\begin{lstlisting}[language={}, numbers=left, caption={ui\_dashboard — \code{ui\_dashboard\_update\_sensor}: cập nhật dòng + cung + đánh giá lại. Nguồn: \code{firmware/waveshare-screen/components/ui\_dashboard/ui\_dashboard.c:656}.}, label={lst:update-sensor}]
+void ui_dashboard_update_sensor(uint8_t sensor_id, uint16_t dist_cm) {
+    if (sensor_id >= SENSOR_MODEL_COUNT) return;
+
+    sensor_model_set_distance((sensor_id_t)sensor_id, dist_cm);
+    sensor_zone_t zone = sensor_model_classify(dist_cm);
+
+    lv_label_set_text_fmt(s_rows[sensor_id].row_value_lbl, "%s: %u cm%s",
+                          k_sensor_labels[sensor_id], dist_cm,
+                          zone == SENSOR_ZONE_DANGER ? " DANG" : "");
+    lv_obj_set_style_text_color(s_rows[sensor_id].row_value_lbl, zone_color(zone), 0);
+
+    arc_set_zone(&s_arcs[sensor_id], zone);   // mau + nhan nhay cho cung tuong ung
+
+    evaluate_hazard();                        // danh gia lai muc nguy hiem chung
+}
+\end{lstlisting}
+
+% =====================================================================
+\chapter{Phân tích Cloud CoreIoT (Rule-Chain)}
+
+\section{Cấu trúc file \code{supersonic\_rule\_chain.json}}
+
+File là bản export Rule-Chain ThingsBoard với hai phần: \code{ruleChain} (tên \emph{"Supersonic Sensor to Waveshare Screen Forwarding Chain"}, type \code{CORE}, \code{root: false}, \code{firstRuleNodeId: null}) và \code{metadata} (7 node, 6 kết nối). Vì \code{root: false}, chain phải được gán thủ công cho thiết bị \code{sensor-node}.
+
+\section{Các node và kết nối}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}cllp{6.5cm}@{}}
+\toprule
+\textbf{Index} & \textbf{Tên} & \textbf{Loại ThingsBoard} & \textbf{Vai trò} \\
+\midrule
+0 & Save Timeseries (sensor-node) & \code{TbMsgTimeseriesNode} & Lưu telemetry thô \\
+1 & Save Attributes & \code{TbMsgAttributesNode} & Lưu client attributes \\
+2 & \textbf{Message Type Switch} & \code{TbMsgTypeSwitchNode} & Điểm vào, chuyển theo loại tin \\
+3 & \textbf{Process Ultrasonic \& Vehicle Data} & \code{TbTransformMsgNode} & Script JS tính cảnh báo \\
+4 & \textbf{Change Originator to waveshare-screen} & \code{TbChangeOriginatorNode} & Đổi chủ thể tin sang màn hình \\
+5 & Update Shared Attributes & \code{TbMsgAttributesNode} & Đẩy xuống màn hình \\
+6 & Save Timeseries (waveshare-screen) & \code{TbMsgTimeseriesNode} & Lưu lịch sử cho màn hình \\
+\bottomrule
+\end{tabular}
+\caption{Các node trong Rule-Chain.}
+\label{tab:rulechain-nodes}
+\end{table}
+
+Kết nối: node 2 $\rightarrow$ 0 (Post telemetry), 2 $\rightarrow$ 1 (Post attributes), 2 $\rightarrow$ 3 (Post telemetry), 3 $\rightarrow$ 4 (Success), 4 $\rightarrow$ 5 (Success), 4 $\rightarrow$ 6 (Success).
+
+\section{Script JS transform (node 3)}
+
+Script nhận tin nhắn từ \code{sensor-node}, tính toán và trả về \code{msgType = "POST\_ATTRIBUTES\_REQUEST"}:
+
+\begin{lstlisting}[language={}]
+var leftFront = typeof msg.left_front !== 'undefined' ? parseFloat(msg.left_front) : null;
+var rightFront = typeof msg.right_front !== 'undefined' ? parseFloat(msg.right_front) : null;
+
+var dist = null;
+if (leftFront !== null && rightFront !== null) {
+    dist = Math.min(leftFront, rightFront);
+} else if (leftFront !== null) {
+    dist = leftFront;
+} else if (rightFront !== null) {
+    dist = rightFront;
+}
+
+var isVehicleDetected = dist !== null && dist > 0 && dist <= 50.0;
+var relayState = isVehicleDetected ? "ON" : "OFF";
+var warnStatus = (dist !== null && dist > 0 && dist < 20.0) ? "DANGER"
+    : (isVehicleDetected ? "WARNING" : "NORMAL");
+var buzzerState = relayState;
+
+var newMsg = {
+    "vehicle_detected": isVehicleDetected,
+    "warning_status": warnStatus,
+    "relay": relayState,
+    "buzzer": buzzerState,
+    "source_device": "sensor-node"
+};
+if (leftFront !== null) { newMsg["left_front"] = leftFront; }
+if (rightFront !== null) { newMsg["right_front"] = rightFront; }
+
+return { msg: newMsg, msgType: "POST_ATTRIBUTES_REQUEST" };
+\end{lstlisting}
+\emph{Nguồn: \code{cloud/coreiot/rule\_chain/supersonic\_rule\_chain.json} (node 3 — JS script, nhúng dưới dạng JSON-escaped trong file export).}
+
+Các ngưỡng:
+\begin{itemize}[nosep]
+    \item \code{vehicle\_detected} khi $0 < d \le 50$\,cm với $d = \min(\text{left\_front}, \text{right\_front})$.
+    \item \code{warning\_status} = \code{DANGER} nếu $d < 20$\,cm; \code{WARNING} nếu phát hiện nhưng chưa tới ngưỡng; ngược lại \code{NORMAL}.
+    \item \code{relay} mirror \code{vehicle\_detected} (mô phỏng relay điều khiển ngoài).
+    \item \code{buzzer} mirror \code{relay} — chỉ để hiển thị đồng bộ, còi thật điều khiển cục bộ.
+\end{itemize}
+
+\section{Cơ chế Change Originator và Shared Attributes}
+
+Sau khi tính xong, node 4 \textbf{đổi chủ thể} tin nhắn sang thiết bị \code{waveshare-screen} (theo tên, \code{entityNamePattern}, \code{relationsQuery} loại \emph{Contains}, maxLevel 1). Node 5 lưu \textbf{Shared Attributes} (\code{SHARED\_SCOPE}) với \code{notifyDevice: true} — khiến thiết bị đang subscribe nhận được ngay lập tức qua MQTT. Node 6 lưu timeseries riêng cho màn hình.
+
+\section{Lưu ý đồng bộ ngưỡng}
+
+Ngưỡng WARNING/DANGER tồn tại ở \textbf{hai nơi không tự đồng bộ}: (1) \code{Config.h} của \code{sensor-node} (buzzer cục bộ) và (2) script JS trong Rule-Chain (trạng thái gửi xuống màn hình). Khi thay đổi ngưỡng phải sửa cả hai nơi, đồng thời cập nhật ngưỡng phân vùng hiển thị trong \code{sensor\_model\_classify()} nếu cần. Chi tiết hướng dẫn: \code{docs/API\_GUIDE.md}.
+
+% =====================================================================
+\chapter{Schema dữ liệu và luồng MQTT}
+
+\section{Payload \code{sensor-node} $\rightarrow$ CoreIoT (telemetry)}
+
+\begin{itemize}[nosep]
+    \item Topic: \code{v1/devices/me/telemetry}.
+    \item Tần suất: mỗi 500\,ms (2\,Hz).
+    \item Dạng: JSON phẳng, key không hợp lệ thì \textbf{vắng mặt}.
+\end{itemize}
+
+\begin{lstlisting}[language={}]
+{"left_front":85.3,"right_front":142.0}
+\end{lstlisting}
+
+\section{Payload Rule-Chain $\rightarrow$ \code{waveshare-screen} (shared attributes)}
+
+Sau khi node 5 đẩy xuống, màn hình nhận tin dạng:
+
+\begin{lstlisting}[language={}]
+{
+  "vehicle_detected": true,
+  "warning_status": "WARNING",
+  "relay": "ON",
+  "buzzer": "ON",
+  "source_device": "sensor-node",
+  "left_front": 85.3,
+  "right_front": 142.0
+}
+\end{lstlisting}
+
+\section{Struct nội bộ \code{sensor\_model}}
+
+Dữ liệu MQTT được \code{on\_mqtt\_data} (main.c) ánh xạ vào \code{sensor\_model} qua \code{k\_sensor\_json\_keys[]} — thứ tự khớp \code{sensor\_id\_t}: \code{"front", "rear", "left\_front", "left\_rear", "right\_front", "right\_rear"}. Bảng ánh xạ vị trí lắp đặt (compass) và góc:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}clclll@{}}
+\toprule
+\textbf{ID} & \textbf{Sensor} & \textbf{Vị trí} & \textbf{Offset} & \textbf{Key JSON} & \textbf{Dữ liệu sống} \\
+\midrule
+0 & S1 & Trước & 0° & \code{front} & chưa có \\
+1 & S2 & Sau & 180° & \code{rear} & chưa có \\
+2 & S3 & Trước-trái & $-90^{\circ}$ & \code{left\_front} & \checkmark \\
+3 & S4 & Sau-trái & $-90^{\circ}$ & \code{left\_rear} & chưa có \\
+4 & S5 & Trước-phải & $+90^{\circ}$ & \code{right\_front} & \checkmark \\
+5 & S6 & Sau-phải & $+90^{\circ}$ & \code{right\_rear} & chưa có \\
+\bottomrule
+\end{tabular}
+\caption{Bảng ánh xạ sensor ID, vị trí lắp, góc và key JSON.}
+\label{tab:sensor-map}
+\end{table}
+
+\section{Khoảng trống đã biết: chỉ 2/6 cảm biến có dữ liệu sống}
+
+Kiến trúc phần mềm hỗ trợ đủ 6 cảm biến ở cả 3 lớp (mảng \code{SENSOR\_PINS[]}, 6 key JSON, 6 cung LVGL), nhưng hiện chỉ 2 cảm biến (S3, S5) được lắp phần cứng thật nên chỉ 2/6 slot có dữ liệu sống. 4 slot còn lại luôn giữ giá trị mặc định/stale — không phải lỗi mà là hệ quả của việc chưa đủ phần cứng.
+
+% =====================================================================
+\chapter{Công cụ hỗ trợ, prototype và quyết định kiến trúc}
+
+\section{\code{tools/test\_mqtt\_coreiot.py}}
+
+Script mô phỏng \code{sensor-node} gửi telemetry lên CoreIoT để kiểm thử kết nối và Rule-Chain mà không cần phần cứng (\code{tools/test\_mqtt\_coreiot.py}). Dùng thư viện \code{paho.mqtt.client}; tự đọc token từ \code{config/keys.json} (gitignored, bản mẫu \code{config/keys.template.json}).
+
+Các tham số: \code{--broker} (mặc định \code{app.coreiot.io}), \code{--port} (1883), \code{--token}, \code{--topic}, \code{--distance} (giá trị cố định hoặc ngẫu nhiên 10–180), \code{--loop} (gửi liên tục), \code{--interval} (2\,s). Payload gồm \code{distance\_cm}, \code{temperature}, \code{humidity}, \code{vehicle\_detected}, \code{relay}, \code{warning\_status} — cùng logic ngưỡng 50/20\,cm với Rule-Chain.
+
+\section{\code{tools/plot\_ultrasonic\_distance.py}}
+
+Vẽ đồ thị thời gian thực dữ liệu khoảng cách đọc từ serial monitor. Dùng \code{pyserial} (tự quét cổng COM), \code{matplotlib} (\code{FuncAnimation}), regex parse dòng \code{"Raw dist: ... mm | Filtered dist: ... mm"}. Hiển thị thống kê trực tiếp: giá trị hiện tại, trung bình, min/max, số mẫu, số lần lỗi.
+
+\section{\code{prototypes/pulse-read-prototype}}
+
+Prototype đọc \textbf{xung Trig/Echo trực tiếp qua GPIO} trên cảm biến SR04M-2 (Mode 3, trigger mức thấp). Không dùng \code{pulseIn()} mà tự phát hiện cạnh bằng \code{digitalRead()} + \code{micros()} để phân biệt \emph{không có cạnh lên} và \emph{không có cạnh xuống}. Gồm \code{sendTrigger()}, \code{readRawEcho()} (trả struct \code{RawEcho} với \code{level\_before}, \code{got\_rising}, \code{got\_falling}, \code{pulse\_us}), \code{passiveListenDiag()} (kiểm tra cảm biến ở trạng thái UART idle). Kết quả xác nhận kỹ thuật đo ToF trước khi áp dụng vào \code{sensor-node}.
+
+\section{\code{prototypes/water-level-uart}}
+
+Prototype đo mực nước với \textbf{JSN-SR04T-V3 ở Mode 1 (UART)} — cảm biến tự gửi khung 4 byte (0xFF header, Data\_H, Data\_L, checksum) ở 9600 8N1. Gồm \code{SoftUART} (bit-bang: \code{begin()}, \code{readByte()}, \code{readSensorPacket()}, \code{writeByte()}) và bộ lọc \textbf{Kalman 1D} (\code{kalmanUpdate()} với $Q=4{,}0$, $R=100{,}0$). Xuất chuỗi \code{"Raw dist: X mm | Filtered dist: Y mm"} — chính là định dạng mà \code{plot\_ultrasonic\_distance.py} parse. Sau này bộ lọc được thay bằng Cluster + EMA (ADR 0004).
+
+\section{\code{.agents/skills/}}
+
+Ba skill dành cho AI agent làm việc trong repo:
+\begin{itemize}[nosep]
+    \item \code{cross\_device\_reconfig} — quét môi trường máy mới (ESP-IDF, Python, cổng COM) và sinh \code{AGENTS.md}.
+    \item \code{esp32\_screen\_debug} — phương pháp chẩn đoán màn hình đen/lỗi I2C, kèm script đọc log serial.
+    \item \code{lvgl\_v9\_warning\_display} — design system, state machine cảnh báo 4 mức và pipeline dữ liệu UI cho LVGL v9.
+\end{itemize}
+
+\section{Các quyết định kiến trúc (ADR)}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lp{11.2cm}@{}}
+\toprule
+\textbf{ADR} & \textbf{Tóm tắt} \\
+\midrule
+0001 & Thống nhất build bằng PlatformIO cho cả 2 firmware, mỗi board dùng framework riêng. \\
+0002 & \code{waveshare-screen} dùng ESP-IDF \textbf{thuần} vì driver LCD/LVGL 9.1/GT911 cần IDF $\geq 5.5$ (PlatformIO chỉ có 4.4.7 cho tổ hợp Arduino). \\
+0003 & Chọn CoreIoT (ThingsBoard) làm nền tảng cloud: MQTT-native, Rule-Chain kéo-thả, Shared Attributes + Change Originator để định tuyến. \\
+0004 & Dùng bộ lọc Cluster + EMA thay cho median/Kalman để loại outlier tốt hơn (lịch sử 9, cụm 5/9, dung sai 8cm+8\%, EMA 0.30, xác nhận bước nhảy 3 lần). \\
+\bottomrule
+\end{tabular}
+\caption{Bốn Architecture Decision Records.}
+\label{tab:adr}
+\end{table}
+
+% =====================================================================
+\chapter{Bảo mật, hạn chế và rủi ro}
+
+\section{Token và mật khẩu nằm trong mã nguồn}
+
+Theo \code{SECURITY.md}, một số bí mật bị hardcode và đã được commit: mật khẩu Wi-Fi, access token MQTT (trong \code{CoreiotConfig.h} và \code{coreiot\_client.h}), device ID. Điều này chấp nhận được cho prototype học thuật nhưng không được phép trong sản phẩm. Giải pháp khuyến nghị: lưu trong NVS hoặc \code{config/keys.json} (gitignored), sử dụng \code{config/keys.template.json} làm mẫu.
+
+\section{MQTT không TLS}
+
+MQTT kết nối qua cổng 1883 không mã hóa. Đối với môi trường thật nên dùng 8883 (MQTTS) hoặc chạy trên mạng cục bộ riêng.
+
+\section{Hạn chế hiện tại}
+
+\begin{itemize}[nosep]
+    \item \textbf{Chỉ 2/6 cảm biến} có phần cứng thật (S3, S5); 4 vị trí còn lại hiển thị mặc định.
+    \item \textbf{Buzzer}: logic \code{buzzerTask} đã viết đầy đủ nhưng cần xác minh lệnh tạo task trong bản build hiện hành.
+    \item \textbf{Submodule trống}: \code{reference/lcd-example} và \code{reference/esp-faq} chưa được checkout.
+    \item \textbf{Chưa có cảnh báo ngoài xe} (còi/đèn báo cho người đi đường).
+    \item \textbf{Ngưỡng trùng lặp}: ngưỡng cảnh báo nằm ở nhiều nơi (firmware + JS) không tự đồng bộ.
+\end{itemize}

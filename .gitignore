@@ -56,3 +56,11 @@ ehthumbs.db
 __pycache__/
 *.pyc
 *.pyo
+
+# ==========================================
+# LaTeX Build Artifacts
+# ==========================================
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc

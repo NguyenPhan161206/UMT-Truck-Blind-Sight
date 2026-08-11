@@ -1,0 +1,405 @@
+% =====================================================================
+% PHẦN I — Tổng quan & Cơ sở lý thuyết
+% =====================================================================
+
+\part{Tổng quan và Cơ sở lý thuyết}
+
+% =====================================================================
+\chapter{Giới thiệu dự án}
+
+\section{Bài toán điểm mù của xe tải}
+
+Xe tải, đặc biệt là xe tải hạng nặng, có kích thước thân xe rất lớn nhưng tầm nhìn của tài xế trong cabin bị giới hạn nghiêm trọng bởi kết cấu ca-bin, gương chiếu hậu và các cột đỡ. Vùng không thể quan sát trực tiếp hoặc qua gương được gọi là \textbf{vùng điểm mù} (\emph{blind spot}), trong giới vận tải quốc tế thường gọi là vùng \textbf{No-Zone} gồm: trước đầu xe, sau đuôi xe và hai bên hông xe (đặc biệt là bên phải).
+
+Khi có người đi bộ, xe máy hoặc xe đạp đi vào các vùng này, tài xế không nhìn thấy nên dễ xảy ra va chạm khi xe quay đầu, rẽ, lùi hoặc chuyển làn. Đây là một trong những nguyên nhân gây tai nạn nghiêm trọng trong giao thông đô thị. Do đó, nhu cầu xây dựng một hệ thống \textbf{cảnh báo điểm mù} — phát hiện vật cản xung quanh xe và cảnh báo cho tài xế — là rất thiết thực.
+
+\section{Mục tiêu hệ thống}
+
+Hệ thống được thiết kế với các mục tiêu sau:
+
+\begin{itemize}[nosep]
+    \item Bố trí \textbf{mảng cảm biến siêu âm} bao quanh xe: phía trước, hai bên và phía sau, phủ toàn bộ vùng điểm mù theo sơ đồ No-Zone của xe tải.
+    \item Mỗi cảm biến đo khoảng cách đến vật cản liên tục; tín hiệu được \textbf{lọc nhiễu} để có số liệu ổn định, đáng tin cậy.
+    \item Dữ liệu được gom về \textbf{bộ xử lý trung tâm}, xử lý ngưỡng cảnh báo, sau đó truyền tới \textbf{màn hình hiển thị trong cabin}.
+    \item Tài xế được cảnh báo bằng cả \textbf{hình ảnh} (màn hình hiển thị vùng nguy hiểm) và \textbf{âm thanh} (còi buzzer), với các mức cảnh báo NORMAL / WARNING / DANGER.
+    \item Hệ thống phải có \textbf{độ trễ thấp} đối với các cảnh báo khẩn cấp và hoạt động tin cậy trong môi trường xe tải (bụi, nước, rung lắc).
+\end{itemize}
+
+\section{Phạm vi của báo cáo}
+
+Báo cáo này thực hiện ba nhiệm vụ chính:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Cung cấp cơ sở lý thuyết} đầy đủ về phần cứng (cảm biến siêu âm, vi điều khiển ESP32-S3, màn hình, chuẩn giao tiếp) và phần mềm nhúng (FreeRTOS, Arduino, ESP-IDF, LVGL, MQTT, thuật toán lọc) cần thiết để hiểu và phát triển hệ thống.
+    \item \textbf{Phân tích chi tiết mã nguồn} hệ thống hiện tại, đi từ cây thư mục, ý nghĩa từng thư mục và file, đến từng hàm, từng thành phần trong hai firmware và luồng xử lý trên đám mây.
+    \item \textbf{Đề xuất kiến trúc} hoàn chỉnh cho dự án cảnh báo điểm mù với đầy đủ 6 cảm biến, kèm kế hoạch triển khai và kiểm thử.
+\end{enumerate}
+
+\section{Cấu trúc báo cáo}
+
+Báo cáo gồm bốn phần:
+
+\begin{itemize}[nosep]
+    \item \textbf{Phần I} — Tổng quan và cơ sở lý thuyết (Chương 1–4).
+    \item \textbf{Phần II} — Phân tích chi tiết hệ thống hiện tại (Chương 5–11).
+    \item \textbf{Phần III} — Kiến trúc đề xuất cho dự án điểm mù đầy đủ (Chương 12–16).
+    \item \textbf{Phần IV} — Kết luận và các phụ lục (Chương 17, Phụ lục A–C).
+\end{itemize}
+
+% =====================================================================
+\chapter{Cơ sở lý thuyết — Phần cứng}
+
+\section{Cảm biến siêu âm JSN-SR04T}
+
+\subsection{Nguyên lý đo thời gian truyền sóng (Time-of-Flight)}
+
+Cảm biến siêu âm đo khoảng cách dựa trên nguyên lý \textbf{đo thời gian truyền sóng} (\emph{Time-of-Flight}, viết tắt ToF). Cảm biến phát một xung âm thanh có tần số cao (thường 40\,kHz, ngoài ngưỡng nghe của con người) từ bộ phát (transmitter), sóng âm truyền trong không khí, gặp vật cản thì phản xạ ngược về bộ thu (receiver). Thiết bị đo thời gian từ lúc phát đến lúc nhận được xung phản xạ.
+
+\subsection{Vận tốc âm thanh trong không khí}
+
+Vận tốc âm thanh trong không khí phụ thuộc vào nhiệt độ theo công thức gần đúng:
+\begin{equation}
+    v \approx 331{,}4 + 0{,}6 \cdot T \quad [\text{m/s}]
+\end{equation}
+trong đó $T$ là nhiệt độ theo $^{\circ}$C. Ở khoảng $20^{\circ}$C, $v \approx 343$\,m/s. Trong mã nguồn của dự án, hằng số \code{SOUND\_SPEED\_CM\_PER\_US = 0.0343} chính là $343$\,m/s quy đổi sang cm/$\mu$s ($0{,}0343$\,cm/$\mu$s $= 343$\,m/s), được khai báo trong \code{firmware/sensor-node/include/Config.h}.
+
+\subsection{Công thức tính khoảng cách}
+
+Vì sóng âm đi được quãng đường gấp đôi khoảng cách (đi và về), công thức tính khoảng cách là:
+\begin{equation}
+    d = \frac{v \cdot t}{2}
+    \label{eq:distance}
+\end{equation}
+trong đó $t$ là thời gian đo được (độ rộng xung Echo), $v$ là vận tốc âm thanh. Trong firmware:
+\begin{equation}
+    \text{distanceCm} = \frac{\text{durationUs} \times 0{,}0343}{2{,}0}
+\end{equation}
+
+\subsection{Góc phủ sóng (FOV) và vùng mù đầu dò}
+
+Theo tài liệu JSN-SR04T, cảm biến có \textbf{góc mở chùm tia khoảng $75^{\circ}$} và tầm đo hiệu dụng từ 20\,cm đến 600\,cm. Do đầu dò siêu âm không thể phân biệt được phản xạ trong vùng rất gần (khoảng dưới 20–25\,cm), vùng này được coi là \emph{vùng mù} của cảm biến và firmware sẽ loại bỏ các giá trị nhỏ hơn ngưỡng tối thiểu. Trong dự án, \code{MIN\_DISTANCE\_CM = 25} và \code{MAX\_DISTANCE\_CM = 500}.
+
+\subsection{Các chế độ hoạt động và jumper R27}
+
+Dòng cảm biến JSN-SR04T (và SR04M-2) hỗ trợ nhiều chế độ hoạt động, chọn bằng điện trở jumper \code{R27} trên board mạch:
+
+\begin{itemize}[nosep]
+    \item \textbf{Mode 0 (mặc định)}: vi điều khiển phát xung Trig và đọc trực tiếp độ rộng xung Echo qua chân GPIO — chính là cách `sensor-node` sử dụng.
+    \item \textbf{Mode 1 (UART tự động)}: cảm biến tự đo định kỳ và gửi khung dữ liệu 4 byte qua UART (không cần MCU phát xung) — được thử nghiệm trong prototype \code{water-level-uart}.
+    \item \textbf{Mode 3 (UART bán tự động / MCU điều khiển)}: vi điều khiển chủ động phát lệnh qua UART và đọc kết quả — được nghiên cứu trong prototype \code{pulse-read-prototype}.
+\end{itemize}
+
+\subsection{Nhiễu phản xạ đa hướng}
+
+Cảm biến siêu âm giá rẻ dễ bị \textbf{nhiễu outlier} do phản xạ đa hướng (sóng dội qua lại giữa nhiều bề mặt), nhiễu âm học giữa các cảm biến đặt gần nhau, hoặc bề mặt vật cản không vuông góc với chùm tia. Vì vậy dữ liệu thô cần được \textbf{lọc} trước khi dùng (xem Chương 3, mục \ref{sec:filter-theory}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{sr04t.png}
+    \caption{Board mạch JSN-SR04T — điện trở \code{R27} (khoanh hồng) là jumper chọn chế độ hoạt động.}
+    \label{fig:sr04t}
+\end{figure}
+
+\section{Vi điều khiển ESP32-S3}
+
+\subsection{Kiến trúc Xtensa LX7}
+
+ESP32-S3 là vi điều khiển của Espressif thuộc họ ESP32, có hai lõi \textbf{Xtensa LX7} chạy tới \textbf{240\,MHz}, hỗ trợ \textbf{Wi-Fi 802.11 b/g/n} và \textbf{Bluetooth 5 (LE)}. Nhờ hai lõi, hệ thống có thể tách biệt tác vụ nhạy về thời gian (đo cảm biến) và tác vụ mạng (Wi-Fi/MQTT) lên các lõi khác nhau.
+
+\subsection{PSRAM Octal và bộ nhớ}
+
+ESP32-S3 có SRAM nội khoảng 512\,kB nhưng chưa đủ cho framebuffer của màn hình RGB 800×480. Board Waveshare tích hợp \textbf{8\,MB PSRAM Octal} (bộ nhớ ngoài truy cập qua bus octal) dùng để cấp phát framebuffer và bộ đệm LVGL. Flash ngoài 8\,MB chứa firmware và dữ liệu NVS.
+
+\subsection{GPIO, ngắt ngoài và bộ đếm thời gian}
+
+Mỗi chân GPIO của ESP32-S3 có thể cấu hình ngõ vào/ra số, nhiều chân hỗ trợ \textbf{ngắt ngoài} (thay đổi mức logic) — được dùng để bắt cạnh lên/xuống của xung Echo. Các hàm \code{micros()}/\code{millis()} cung cấp bộ đếm thời gian với độ phân giải microsecond, đủ để đo xung Echo chính xác.
+
+\section{Các chuẩn giao tiếp ngoại vi}
+
+\subsection{GPIO digital I/O}
+
+Giao tiếp đơn giản nhất: một chân phát mức \code{HIGH}/\code{LOW} (điều khiển), một chân đọc mức logic (cảm biến). Với JSN-SR04T:
+\begin{itemize}[nosep]
+    \item \code{Trig}: MCU phát xung cao 20\,$\mu$s để kích cảm biến phát sóng.
+    \item \code{Echo}: cảm biến giữ mức cao trong thời gian tỉ lệ với khoảng cách (mỗi 1\,$\mu$s $\approx$ 0{,}0343/2\,cm).
+\end{itemize}
+
+\subsection{I2C (Fast-mode 400 kHz)}
+
+I2C là bus nối tiếp 2 dây (SCL, SDA) dùng để kết nối nhiều thiết bị trên cùng một bus. Trong dự án, bus I2C dùng chung cho hai thiết bị trên board Waveshare:
+\begin{itemize}[nosep]
+    \item Cảm ứng \textbf{GT911} (địa chỉ I2C của driver).
+    \item IO-expander \textbf{CH422G} (địa chỉ \code{0x24}/\code{0x38}) điều khiển đèn nền, reset cảm ứng, chip-select thẻ SD và MUX CAN.
+\end{itemize}
+
+\subsection{UART (9600 8N1)}
+
+UART là giao tiếp nối tiếp bất đồng bộ, dùng khi cảm biến tự gửi khung dữ liệu (Mode 1). Khung dữ liệu JSN-SR04T-V3 4 byte: byte \code{0xFF} làm header, 2 byte dữ liệu (Data\_H, Data\_L) và byte checksum. Khoảng cách tính theo công thức:
+\begin{equation}
+    \text{distance\_mm} = (\text{Data\_H} \ll 8) \;|\; \text{Data\_L}
+\end{equation}
+
+\subsection{RGB-LCD song song 16 bit}
+
+Màn hình RGB 800×480 sử dụng giao diện song song với các tín hiệu đồng bộ \code{VSYNC}, \code{HSYNC}, \code{DE} (data enable), \code{PCLK} (pixel clock) và 16 đường dữ liệu (RGB565). Dữ liệu pixel được nạp từ framebuffer trong PSRAM ra màn hình với xung clock 16\,MHz.
+
+\section{Board Yolo Uno (ESP32-S3)}
+
+\textbf{Yolo Uno} là board phát triển dựa trên \textbf{ESP32-S3-WROOM-1} (bản định nghĩa board \code{yolo\_uno.json} trong dự án dựa trên variant M5Stack ATOM S3). Board có Wi-Fi/BLE, 8\,MB flash, tốc độ CPU 240\,MHz, được dùng làm node cảm biến (\code{sensor-node}). Các chân quan trọng trong dự án được liệt kê ở Bảng~\ref{tab:yolo-pins}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}llp{8.2cm}@{}}
+    \toprule
+    \textbf{GPIO} & \textbf{Chức năng} & \textbf{Mô tả} \\
+    \midrule
+    \code{5} / \code{6} & Trig / Echo S3 & Cảm biến 0 (trước-trái, `left\_front`) \\
+    \code{7} / \code{8} & Trig / Echo S5 & Cảm biến 1 (trước-phải, `right\_front`) \\
+    \code{48} & Buzzer & Còi cảnh báo cục bộ \\
+    \bottomrule
+    \end{tabular}
+    \caption{Bảng chân GPIO quan trọng trên Yolo Uno (khai báo trong \code{Config.h}).}
+    \label{tab:yolo-pins}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{image.png}
+    \caption{Sơ đồ pinout board Yolo Uno (ESP32-S3).}
+    \label{fig:yolo-pinout}
+\end{figure}
+
+\section{Board Waveshare ESP32-S3 Touch LCD 7 inch}
+
+\subsection{Panel RGB 800×480}
+
+Board Waveshare tích hợp sẵn vi điều khiển ESP32-S3 và màn hình \textbf{RGB LCD 7 inch, độ phân giải 800×480, 16-bit màu (RGB565)}. Toàn bộ chân điều khiển panel được định nghĩa trong file \code{firmware/waveshare-screen/src/bsp/waveshare\_rgb\_lcd\_port.h} (bảng pinout đầy đủ ở Chương 7 và Phụ lục B).
+
+\subsection{Cảm ứng dung kháng GT911}
+
+Màn hình có lớp cảm ứng dung kháng điều khiển bởi chip \textbf{GT911}, giao tiếp qua \textbf{I2C Fast-mode 400\,kHz}. ESP-IDF cung cấp driver chính thức \code{esp\_lcd\_touch\_gt911}.
+
+\subsection{IO-expander CH422G và đèn nền}
+
+Chip \textbf{CH422G} là IO-expander I2C (địa chỉ \code{0x24}/\code{0x38}) điều khiển: đèn nền màn hình (backlight), reset cảm ứng, chip-select thẻ SD và mux CAN. Không có driver ESP-IDF riêng nên firmware ghi thanh ghi trực tiếp qua I2C.
+
+\section{Cảnh báo cục bộ — Buzzer}
+
+Còi buzzer gắn trên \code{GPIO48} của node cảm biến, kêu theo khoảng cách gần nhất trong các cảm biến:
+\begin{itemize}[nosep]
+    \item \textbf{WARNING} ($20 \le d \le 50$\,cm): kêu 1 lần mỗi 3 giây.
+    \item \textbf{DANGER} ($d < 20$\,cm): kêu 1 lần mỗi 1 giây.
+    \item Độ dài mỗi tiếng kêu: 120\,ms; điều khiển \textbf{non-blocking} bằng \code{millis()}.
+\end{itemize}
+Việc điều khiển buzzer được thực hiện cục bộ (không qua vòng lặp cloud) để đảm bảo độ trễ thấp nhất cho cảnh báo khẩn cấp.
+
+% =====================================================================
+\chapter{Cơ sở lý thuyết — Phần mềm nhúng}
+
+\section{FreeRTOS}
+
+\subsection{Task, bộ lập lịch và độ ưu tiên}
+
+FreeRTOS là hệ điều hành thời gian thực mã nguồn mở phổ biến cho vi điều khiển. Đơn vị thực thi song song được gọi là \textbf{task}. Bộ lập lịch (scheduler) quyết định task nào chạy dựa trên \textbf{độ ưu tiên} (số càng lớn ưu tiên càng cao) và trạng thái task. ESP32 hỗ trợ \textbf{ghim task vào một lõi cụ thể} qua \code{xTaskCreatePinnedToCore()}.
+
+Trong dự án, \code{sensorTask} (đo/lọc cảm biến, nhạy thời gian) được ghim vào \textbf{core 1} với ưu tiên cao nhất (2), còn \code{networkTask} (Wi-Fi/MQTT) được ghim vào \textbf{core 0} để không ảnh hưởng timing đo.
+
+\subsection{Mutex và Semaphore}
+
+\begin{itemize}[nosep]
+    \item \textbf{Mutex}: cơ chế loại trừ lẫn nhau bảo vệ dữ liệu dùng chung giữa nhiều task (\code{xSemaphoreCreateMutex}, \code{xSemaphoreTake}, \code{xSemaphoreGive}). Dùng trong \code{SharedState} và \code{sensor\_model}.
+    \item \textbf{Binary semaphore}: dùng để báo hiệu sự kiện, ví dụ ISR báo hiệu đã bắt được xung Echo (\code{xSemaphoreGiveFromISR}).
+\end{itemize}
+
+\subsection{API an toàn trong ISR}
+
+Trong trình xử lý ngắt (ISR) chỉ được gọi các hàm đặc biệt có hậu tố \code{FromISR}. Ví dụ \code{xSemaphoreGiveFromISR()} gửi semaphore từ ISR và yêu cầu \code{portYIELD\_FROM\_ISR()} nếu có task ưu tiên cao hơn đang chờ, để chuyển quyền điều hành ngay.
+
+\subsection{vTaskDelayUntil và lập trình non-blocking}
+
+\code{vTaskDelayUntil()} tạo vòng lặp định kỳ chính xác (không cộng dồn độ trễ). Lập trình \textbf{non-blocking} nghĩa là thay vì chờ bằng vòng lặp bận (busy-wait), task gọi hàm chờ có thời hạn để CPU nhường cho task khác. Trong \code{UltrasonicSensor}, việc chờ xung Echo dùng \code{xSemaphoreTake(timeout)} — task bị "ngủ" trong lúc chờ chứ không chiếm CPU.
+
+\section{Framework Arduino (cho \code{sensor-node})}
+
+Framework Arduino cung cấp API đơn giản, quen thuộc trên nền ESP32:
+\begin{itemize}[nosep]
+    \item \code{WiFi.h}: kết nối Wi-Fi ở chế độ STA (station). \code{WiFi.begin(ssid, pass)} tự thử kết nối nền.
+    \item \code{PubSubClient.h}: client MQTT nhẹ, hỗ trợ \code{connect()}, \code{publish()}, \code{loop()}.
+    \item \code{attachInterruptArg(pin, isr, arg, mode)}: gắn ISR có truyền tham số (chỉ tới instance đúng của đối tượng cảm biến).
+    \item \code{micros()} / \code{millis()}: bộ đếm thời gian.
+\end{itemize}
+Framework Arduino trên ESP32 vẫn chạy trên FreeRTOS nên kết hợp được cả hai: dùng API Arduino cho I/O và API FreeRTOS cho task.
+
+\section{Framework ESP-IDF (cho \code{waveshare-screen})}
+
+ESP-IDF (Espressif IoT Development Framework) là framework chính thức, dùng C, tổ chức theo component. Các khái niệm quan trọng:
+
+\subsection{Mô hình event loop (\code{esp\_event})}
+
+Hệ thống sự kiện: các thành phần đăng ký handler cho sự kiện (ví dụ \code{WIFI\_EVENT\_STA\_START}, \code{IP\_EVENT\_STA\_GOT\_IP}), khi sự kiện xảy ra handler được gọi trên event loop. Đây là cách \code{coreiot\_client} bắt sự kiện Wi-Fi.
+
+\subsection{esp\_wifi, esp\_netif và NVS}
+
+\begin{itemize}[nosep]
+    \item \code{esp\_netif}: lớp trừu tượng giao diện mạng (STA, AP).
+    \item \code{nvs\_flash}: bộ nhớ khóa–giá trị bền (non-volatile storage) dùng để lưu cấu hình, calib.
+    \item \code{esp\_wifi}: cấu hình và khởi động Wi-Fi.
+\end{itemize}
+
+\subsection{esp-mqtt (\code{mqtt\_client.h})}
+
+Component esp-mqtt cung cấp client MQTT bất đồng bộ: đăng ký event handler, kết nối xong tự subscribe, dữ liệu đến được gửi qua sự kiện \code{MQTT\_EVENT\_DATA}.
+
+\subsection{Component Manager và CMake}
+
+Các component phụ thuộc bên ngoài (LVGL, esp\_lvgl\_adapter, GT911, cJSON, mqtt) được khai báo trong \code{idf\_component.yml} và tự tải về qua ESP-IDF Component Manager. Hệ thống build dùng CMake (\code{CMakeLists.txt}).
+
+\section{LVGL 9.x}
+
+LVGL (LittlevGL) là thư viện GUI mã nguồn mở cho hệ thống nhúng.
+
+\subsection{Các widget được dùng}
+
+\begin{itemize}[nosep]
+    \item \code{lv\_arc}: cung tròn — biểu diễn "chùm sóng" cảm biến quanh xe.
+    \item \code{lv\_label}: văn bản — số liệu khoảng cách, trạng thái.
+    \item \code{lv\_btn}: nút bấm — chuyển tab, nút tắt còi.
+    \item \code{lv\_timer}: bộ định thời — làm mới thông tin hệ thống mỗi 2 s.
+    \item \code{lv\_anim}: hoạt ảnh — nhấp nháy vùng nguy hiểm.
+    \item \code{lv\_obj} + \textbf{flex layout}: bố cục linh hoạt.
+\end{itemize}
+
+\subsection{Tính thread-safety và \code{esp\_lvgl\_adapter}}
+
+\textbf{LVGL không an toàn luồng}: chỉ một task được thao tác giao diện tại một thời điểm. \code{esp\_lvgl\_adapter} của Espressif chạy LVGL trong một task riêng và cung cấp \code{esp\_lv\_adapter\_lock()}/\code{unlock()} để đồng bộ. Các callback mạng (chạy trên task khác) phải khoá trước khi gọi API LVGL. Trong dự án, mọi khóa từ callback mạng dùng \textbf{timeout 100\,ms} thay vì chờ vô hạn để tránh treo hệ thống (xem Chương 7).
+
+\section{Giao thức MQTT}
+
+MQTT (Message Queuing Telemetry Transport) là giao thức pub/sub nhẹ trên TCP, rất phù hợp IoT:
+
+\begin{itemize}[nosep]
+    \item \textbf{Broker}: máy chủ trung gian (ở đây là CoreIoT \code{app.coreiot.io:1883}).
+    \item \textbf{Topic}: kênh phân phối tin nhắn (ví dụ \code{v1/devices/me/telemetry}).
+    \item \textbf{Publish}: gửi tin lên một topic; \textbf{Subscribe}: nhận tin từ topic.
+    \item \textbf{QoS}: mức đảm bảo giao hàng (0, 1, 2). Dự án dùng QoS 1.
+    \item \textbf{Payload}: nội dung tin nhắn, thường là JSON.
+\end{itemize}
+
+\section{Nền tảng ThingsBoard / CoreIoT}
+
+\subsection{Device và Access Token}
+
+Trên ThingsBoard, mỗi thiết bị có một \textbf{access token} dùng để xác thực MQTT: token được gửi làm \emph{username} khi kết nối (không cần mật khẩu). CoreIoT là nền tảng ThingsBoard thương mại tại \code{app.coreiot.io}.
+
+\subsection{Telemetry và Attributes}
+
+\begin{itemize}[nosep]
+    \item \textbf{Telemetry}: dữ liệu chuỗi thời gian (timeseries) — ví dụ khoảng cách.
+    \item \textbf{Client/Shared attributes}: thuộc tính cấu hình/trạng thái. \textbf{Shared attributes} có thể được đẩy xuống thiết bị qua MQTT.
+\end{itemize}
+
+\subsection{Rule-Chain}
+
+Rule-Chain là chuỗi các node xử lý tin nhắn. Tin đi qua từng node theo loại kết nối (message type). Các node quan trọng trong dự án: \code{TbMsgTypeSwitchNode} (chuyển loại tin), \code{TbTransformMsgNode} (chạy script JS), \code{TbChangeOriginatorNode} (đổi chủ thể tin), \code{TbMsgAttributesNode} (lưu/đẩy attributes). Chi tiết phân tích ở Chương 8.
+
+\section{Thuật toán lọc tín hiệu khoảng cách}
+\label{sec:filter-theory}
+
+Dữ liệu cảm biến siêu âm thô chứa nhiều outlier. Các phương pháp lọc được khảo sát trong dự án:
+
+\subsection{Lọc trung vị (Median filter)}
+
+Thay mỗi mẫu bằng \textbf{trung vị} của một cửa sổ các mẫu gần nhất. Trung vị loại bỏ tốt các xung nhiễu đơn lẻ nhưng phản ứng chậm với thay đổi thật và cần bộ nhớ lưu cửa sổ.
+
+\subsection{Lọc Kalman 1D}
+
+Bộ lọc Kalman ước lượng trạng thái (khoảng cách) dựa trên mô hình động học và phép đo nhiễu. Với mô hình tĩnh (xe đứng yên), mỗi bước gồm \emph{dự đoán} và \emph{cập nhật}:
+\begin{align}
+    x_{k|k-1} &= x_{k-1}, & P_{k|k-1} &= P_{k-1} + Q \\
+    K_k &= \frac{P_{k|k-1}}{P_{k|k-1} + R} \\
+    x_k &= x_{k|k-1} + K_k\,(z_k - x_{k|k-1}), & P_k &= (1 - K_k)\,P_{k|k-1}
+\end{align}
+với $Q$ là phương sai nhiễu quá trình, $R$ là phương sai nhiễu đo. Kalman mượt tốt nhưng vẫn bị ảnh hưởng bởi outlier nặng.
+
+\subsection{Lọc Cluster + EMA (được chọn)}
+\label{sec:cluster-ema}
+
+Hệ thống chính thức dùng kết hợp \textbf{phân cụm mẫu} và \textbf{EMA} (\emph{Exponential Moving Average}), khắc phục nhược điểm outlier của Kalman. Thuật toán trong \code{DistanceFilter::process()}:
+
+\begin{enumerate}[nosep]
+    \item Giữ lịch sử \code{HISTORY\_SIZE = 9} mẫu RAW gần nhất.
+    \item Tìm "cụm" (cluster): tập các mẫu lệch nhau không quá \emph{dung sai cụm}. Dung sai cơ bản 8\,cm, tăng thêm 8\% của khoảng cách đo (vì nhiễu tỉ lệ thuận khoảng cách):
+    \begin{equation}
+        \text{tolerance} = \max(8,\; 0{,}08 \cdot \text{center})
+    \end{equation}
+    \item Chọn cụm tốt nhất theo tiêu chí: nhiều phiếu nhất → độ phân tán nhỏ nhất → gần kết quả cũ nhất.
+    \item Cụm hợp lệ phải có ít nhất \code{MIN\_CLUSTER\_SIZE = 5/9} mẫu, nếu không coi là \emph{NO\_CLUSTER}.
+    \item Nếu cụm mới lệch so với kết quả ổn định một lượng lớn (bước nhảy, >30\,cm hoặc >25\%), phải được \textbf{xác nhận liên tiếp 3 lần} (\code{JUMP\_CONFIRM\_COUNT}) trước khi chấp nhận.
+    \item Kết quả ổn định được làm mượt bằng EMA:
+    \begin{equation}
+        \text{stable} = \alpha \cdot \text{cluster} + (1 - \alpha) \cdot \text{stable}, \qquad \alpha = 0{,}30
+    \end{equation}
+\end{enumerate}
+
+Trạng thái bộ lọc được phản ánh qua trường \code{status}: \code{WARMUP} (chưa đủ mẫu), \code{NO\_CLUSTER}, \code{INIT} (khởi tạo kết quả đầu tiên), \code{OK}, \code{HOLD\_JUMP} (đang xác nhận bước nhảy), \code{ACCEPT\_JUMP} (chấp nhận vị trí mới). Phân tích chi tiết từng trạng thái ở Chương 6.
+
+\section{Parse JSON bằng cJSON}
+
+cJSON là thư viện parse/tạo JSON tối giản cho C. Các API chính: \code{cJSON\_Parse()}, \code{cJSON\_GetObjectItem()}, \code{cJSON\_IsNumber()}/\code{cJSON\_IsString()}, \code{cJSON\_Delete()}. Trên `waveshare-screen`, payload MQTT được parse bằng cJSON để trích các trường khoảng cách và trạng thái.
+
+\section{Lập trình bất đồng bộ và tránh blocking}
+
+Trong hệ nhúng thời gian thực, một hàm blocking (chờ vô hạn) có thể chặn toàn bộ hệ thống. Các nguyên tắc áp dụng trong dự án:
+\begin{itemize}[nosep]
+    \item Không dùng \code{delay()} lâu trong vòng đo; dùng \code{vTaskDelay} để nhường CPU.
+    \item Không chờ vô hạn khi lấy khóa từ callback; dùng timeout giới hạn.
+    \item ISR phải ngắn, không gọi hàm blocking, không gọi \code{Serial}.
+    \item Tách tác vụ nhạy thời gian và tác vụ mạng lên hai core khác nhau.
+\end{itemize}
+
+% =====================================================================
+\chapter{Cơ sở lý thuyết — Công cụ và quy trình}
+
+\section{PlatformIO}
+
+PlatformIO là hệ sinh thái build cho hệ thống nhúng, quản lý toolchain, thư viện và bo mạch. Mỗi dự án có file \code{platformio.ini} khai báo môi trường (env):
+
+\begin{lstlisting}[language={}]
+[env:yolo_uno]
+platform = espressif32
+board = yolo_uno
+framework = arduino        ; hoac espidf (thuan)
+monitor_speed = 115200
+lib_deps = knolleary/PubSubClient@^2.8
+\end{lstlisting}
+\emph{Nguồn (ví dụ môi trường): \code{firmware/sensor-node/platformio.ini} — bản thật dùng \code{framework = arduino}, board \code{yolo\_uno}.}
+
+Các lệnh chính:
+\begin{itemize}[nosep]
+    \item \code{pio run -e yolo\_uno} — biên dịch.
+    \item \code{pio run -e yolo\_uno -t upload} — nạp firmware.
+    \item \code{pio device monitor -b 115200} — mở serial monitor.
+\end{itemize}
+
+\section{Cấu hình build}
+
+\subsection{sdkconfig và sdkconfig.defaults}
+
+ESP-IDF cấu hình qua các hằng số \code{CONFIG\_*}. File \code{sdkconfig.defaults} là cấu hình mặc định theo project (PSRAM octal, tần số CPU, cấu hình LVGL, phân vùng...).
+
+\subsection{partitions.csv}
+
+Bảng phân vùng flash. Dự án dùng 3 phân vùng: \code{nvs} (lưu trữ), \code{phy\_init} (hiệu chỉnh RF), \code{factory} (app, ~3{,}9\,MB).
+
+\subsection{idf\_component.yml}
+
+Khai báo component phụ thuộc (LVGL, esp\_lvgl\_adapter, GT911, mqtt, cJSON) để Component Manager tự tải trong lần build đầu.
+
+\section{Git và submodule}
+
+Git quản lý phiên bản mã nguồn. Repository dùng \textbf{submodule} để tham chiếu mã nguồn vendor: \code{reference/lcd-example} (ví dụ Waveshare) và \code{reference/esp-faq}. Quy ước commit của dự án dùng tiền tố: \code{feat:} (tính năng), \code{fix:} (sửa lỗi), \code{docs:} (tài liệu), \code{refactor:} (tái cấu trúc), \code{chore:} (công việc vặt). Quy trình: pull → sửa (kèm build kiểm tra) → commit → push (không force-push).
+
+\section{Quy trình ghi log triển khai}
+
+Dự án yêu cầu ghi nhật ký triển khai theo chủ đề vào \code{docs/logs/} với quy ước tên \code{<CHỦ\_ĐỀ>\_<MÔ\_TẢ>\_LOG.md}, mỗi file ghi mục tiêu, file đã sửa, kết quả build/flash/test. Điều này giúp tái hiện lịch sử và hỗ trợ người mới.

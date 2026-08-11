@@ -1,0 +1,463 @@
+% =====================================================================
+% PHẦN IV — Tổng kết và Phụ lục
+% =====================================================================
+
+\part{Tổng kết và Phụ lục}
+
+% =====================================================================
+\chapter{Kết luận và hướng phát triển}
+
+\section{Tổng kết những gì đã phân tích}
+
+Báo cáo đã trình bày trọn vẹn một hệ thống cảnh báo điểm mù cho xe tải dựa trên ba lớp: phần cứng (JSN-SR04T, ESP32-S3, màn hình Waveshare 7 inch), phần mềm nhúng (hai firmware \code{sensor-node} và \code{waveshare-screen}) và nền tảng đám mây CoreIoT. Cụ thể:
+
+\begin{itemize}[nosep]
+    \item \textbf{Cơ sở lý thuyết} về nguyên lý đo sóng siêu âm, vi điều khiển, giao tiếp và các thành phần phần mềm đã được hệ thống hóa ở Phần I.
+    \item \textbf{Mã nguồn hiện tại} đã được phân tích đến mức từng file, từng hàm: kiến trúc non-blocking nhiều FreeRTOS task của \code{sensor-node}, bộ lọc Cluster + EMA chống nhiễu, driver LCD RGB + LVGL 9 của \code{waveshare-screen}, luồng Rule-Chain tính trạng thái cảnh báo trên CoreIoT, cùng các công cụ kiểm thử và quyết định kiến trúc (ADR).
+    \item \textbf{Kiến trúc hoàn chỉnh} cho 6 cảm biến bao quanh xe đã được đề xuất ở Phần III, kế thừa tối đa mã nguồn hiện có và chỉ cần mở rộng dữ liệu ở ba lớp.
+\end{itemize}
+
+\section{Đánh giá hệ thống hiện tại}
+
+\begin{itemize}[nosep]
+    \item \textbf{Điểm mạnh:} thiết kế \emph{non-blocking}, đo bằng ngắt phần cứng; dữ liệu chia sẻ qua \code{SharedState} có mutex nên nhiều task dùng song song an toàn; bộ lọc xử lý outlier tốt; kiến trúc đã dự phòng cho 6 cảm biến ngay từ đầu.
+    \item \textbf{Hạn chế:} chỉ 2/6 cảm biến có phần cứng; ngưỡng cảnh báo trùng lặp giữa firmware và JS; MQTT không TLS; token hardcode trong mã nguồn; chưa có cảnh báo ngoài xe.
+\end{itemize}
+
+\section{Hướng phát triển}
+
+\begin{enumerate}[nosep, leftmargin=*]
+    \item \textbf{Hoàn thiện 6 cảm biến:} lắp đủ phần cứng, mở rộng payload và Rule-Chain theo Chương 14.
+    \item \textbf{Cảnh báo ngoài xe:} còi công suất lớn và đèn LED ngoài, kích hoạt theo vùng nguy hiểm khi xe chuẩn bị di chuyển.
+    \item \textbf{Kết hợp đa cảm biến:} thêm GPS/tốc độ xe, cảm biến nhiệt, và camera AI nhận diện người đi bộ để giảm báo động giả.
+    \item \textbf{Nâng cấp an toàn bảo mật:} MQTT over TLS, token lưu NVS, cập nhật firmware OTA.
+    \item \textbf{Đồng bộ cấu hình:} một nguồn ngưỡng duy nhất, sinh hằng số cho cả firmware và Rule-Chain tự động.
+    \item \textbf{Tối ưu năng lượng:} chế độ sleep khi xe đỗ, bật hệ thống theo tín hiệu khóa điện.
+\end{enumerate}
+
+\section{Bài học rút ra}
+
+\begin{itemize}[nosep]
+    \item Việc tách \emph{đo lường}, \emph{xử lý}, \emph{truyền thông} thành các FreeRTOS task riêng giúp mỗi khâu không làm trễ khâu khác — nguyên tắc quan trọng cho mọi hệ thống thời gian thực.
+    \item Chọn board và framework theo \emph{nhu cầu driver} (không phải theo sở thích): màn hình RGB 7 inch buộc phải dùng ESP-IDF thuần vì driver yêu cầu IDF $\ge$ 5.5.
+    \item Dữ liệu sensor luôn cần một lớp lọc trước khi điều khiển; dùng giá trị \emph{đã lọc} thay vì giá trị raw (ghi rõ trong \code{appTask}).
+    \item Kiến trúc dữ liệu thiết kế "dư" (6 slot ngay từ đầu) giúp mở rộng phần cứng sau này gần như không phải sửa logic.
+\end{itemize}
+
+% =====================================================================
+\chapter*{Phụ lục A}
+\addcontentsline{toc}{chapter}{Phụ lục A. Cài đặt môi trường và biên dịch}
+\markboth{PHỤ LỤC A — CÀI ĐẶT MÔI TRƯỜNG VÀ BIÊN DỊCH}{}
+
+\section{Yêu cầu hệ thống}
+
+\begin{itemize}[nosep]
+    \item Hệ điều hành: Windows 10/11, Linux hoặc macOS.
+    \item PlatformIO Core (\code{pip install platformio} hoặc cài từ VSCode Extension).
+    \item Trình điều khiển USB-Serial cho ESP32-S3 (CP210x/CH340 tùy board).
+    \item Python 3.9+ cho các script trong \code{tools/}.
+    \item Một tài khoản CoreIoT (ThingsBoard) có quyền tạo device và rule-chain.
+\end{itemize}
+
+\section{Biên dịch và nạp \code{sensor-node}}
+
+\begin{lstlisting}[language={},numbers=none,caption={Các lệnh PlatformIO cho sensor-node.},label={lst:pio-node}]
+cd firmware/sensor-node
+
+# Xây dựng firmware cho board Yolo Uno (Arduino + FreeRTOS)
+pio run -e yolo_uno
+
+# Nạp xuống board (thay cổng COM/USB thật)
+pio run -e yolo_uno -t upload --upload-port /dev/ttyUSB0
+
+# Mở serial monitor (115200 baud)
+pio device monitor -p /dev/ttyUSB0 -b 115200
+\end{lstlisting}
+\emph{Nguồn: \code{firmware/sensor-node/platformio.ini} (env \code{yolo\_uno}); cấu hình bí mật trong \code{include/Config.h} và \code{include/CoreiotConfig.h}.}
+
+Cấu hình kết nối (SSID Wi-Fi, mật khẩu, token MQTT, chân GPIO, ngưỡng) nằm trong \code{include/Config.h} và \code{include/CoreiotConfig.h}. Trước khi nạp, cần đặt đúng token thiết bị CoreIoT và SSID/mật khẩu Wi-Fi của môi trường triển khai.
+
+\section{Biên dịch và nạp \code{waveshare-screen}}
+
+Firmware này dùng \code{framework = espidf} thuần (ESP-IDF $\ge$ 5.5, thực tế v6.0.2) và được PlatformIO hóa; trên Windows có script \code{build\_and\_flash.bat}:
+
+\begin{lstlisting}[language={},numbers=none,caption={Biên dịch/nạp waveshare-screen trên Windows.},label={lst:pio-screen}]
+cd firmware/waveshare-screen
+
+build_and_flash.bat build          # chỉ build
+build_and_flash.bat flash COM9     # nạp xuống cổng COM9
+build_and_flash.bat monitor COM9   # xem log serial
+build_and_flash.bat all COM9       # build + nạp + monitor
+\end{lstlisting}
+\emph{Nguồn: \code{firmware/waveshare-screen/build\_and\_flash.bat} và \code{firmware/waveshare-screen/platformio.ini}.}
+
+Trên Linux tương đương:
+
+\begin{lstlisting}[language={},numbers=none]
+cd firmware/waveshare-screen
+pio run -e yolo_uno
+pio run -e yolo_uno -t upload --upload-port /dev/ttyUSB0
+pio device monitor -p /dev/ttyUSB0 -b 115200
+\end{lstlisting}
+
+Lần đầu build, PlatformIO tải ESP-IDF và các dependency (\code{lvgl/lvgl\^{}9.1.0}, \code{esp\_lvgl\_adapter}, \code{esp\_lcd\_touch\_gt911}, \code{espressif/mqtt}, \code{espressif/cjson}) qua Component Manager nên có thể mất vài phút. Nếu gặp lỗi build lạ (kể cả sau khi đổi đường dẫn repo), hãy xóa thư mục \code{build/} hoặc chạy \code{pio run -t clean} rồi build lại (tham chiếu \code{ISSUE-06} trong README).
+
+\section{Cấu hình CoreIoT (ThingsBoard)}
+
+\begin{enumerate}[nosep, leftmargin=*]
+    \item Tạo \textbf{device} trên CoreIoT, lưu \textbf{Access Token}.
+    \item Nhập rule-chain từ \code{cloud/coreiot/rule\_chain/supersonic\_rule\_chain.json} (nút JS transform + Change Originator + Shared Attributes).
+    \item Điền token vào \code{CoreiotConfig.h} (\code{sensor-node}) và \code{coreiot\_client.h} (\code{waveshare-screen}).
+    \item (Tùy chọn) Dùng script mô phỏng để kiểm thử trước khi có phần cứng:
+\end{enumerate}
+
+\begin{lstlisting}[language={},numbers=none]
+python tools/test_mqtt_coreiot.py --token <TOKEN> \
+    --distance 35 --loop --interval 2
+\end{lstlisting}
+
+\section{Chuẩn bị bí mật và cấu hình}
+
+File \code{config/keys.template.json} là mẫu; sao chép thành \code{config/keys.json} (đã nằm trong \code{.gitignore}) và điền thông tin thật. Nhóm khuyến nghị không commit bất kỳ token/mật khẩu nào vào repository (xem Chương 11).
+
+% =====================================================================
+\chapter*{Phụ lục B}
+\addcontentsline{toc}{chapter}{Phụ lục B. Bảng tham chiếu phần cứng và ngưỡng}
+\markboth{PHỤ LỤC B — BẢNG THAM CHIẾU PHẦN CỨNG VÀ NGƯỠNG}{}
+
+\section{Bảng chân nối hiện tại (\code{sensor-node})}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Chân ESP32-S3} & \textbf{Chức năng} & \textbf{Cảm biến} & \textbf{Tham chiếu} \\
+\midrule
+GPIO5 & Trig & S3 (left\_front) & \code{SENSOR\_PINS[0]} \\
+GPIO6 & Echo & S3 (left\_front) & \code{SENSOR\_PINS[0]} \\
+GPIO7 & Trig & S5 (right\_front) & \code{SENSOR\_PINS[1]} \\
+GPIO8 & Echo & S5 (right\_front) & \code{SENSOR\_PINS[1]} \\
+GPIO48 & Buzzer & — & \code{BUZZER\_PIN} \\
+\bottomrule
+\end{tabular}
+\caption{Bảng chân đang sử dụng trên sensor-node.}
+\label{tab:pin-current}
+\end{table}
+
+\section{Bảng chân màn hình Waveshare 7 inch}
+
+Nguồn: \code{firmware/waveshare-screen/src/bsp/waveshare\_rgb\_lcd\_port.h}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Tín hiệu} & \textbf{GPIO} & \textbf{Tín hiệu} & \textbf{GPIO} \\
+\midrule
+VSYNC & 3 & DATA8 & 48 \\
+HSYNC & 46 & DATA9 & 47 \\
+DE & 5 & DATA10 & 21 \\
+PCLK & 7 & DATA11 & 1 \\
+DATA0 & 14 & DATA12 & 2 \\
+DATA1 & 38 & DATA13 & 42 \\
+DATA2 & 18 & DATA14 & 41 \\
+DATA3 & 17 & DATA15 & 40 \\
+DATA4 & 10 & I2C SCL (CH422G/GT911) & 9 \\
+DATA5 & 39 & I2C SDA (CH422G/GT911) & 8 \\
+DATA6 & 0 & Touch Reset & 4 \\
+DATA7 & 45 & — & — \\
+\bottomrule
+\end{tabular}
+\caption{Pinout RGB LCD + cảm ứng (800$\times$480, RGB565, PCLK 16\,MHz).}
+\label{tab:pin-screen}
+\end{table}
+
+\section{Hai bộ ngưỡng đang tồn tại}
+
+\emph{Lưu ý quan trọng:} hệ thống hiện có hai bộ ngưỡng song song:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Bộ ngưỡng} & \textbf{Normal} & \textbf{Warning} & \textbf{Danger} \\
+\midrule
+Firmware + Rule-Chain (buzzer/relay) & $> 50$\,cm & $\le 50$\,cm & $< 20$\,cm \\
+UI LVGL (\code{sensor\_model} classify) & $> 100$\,cm & 30--100\,cm & $< 30$\,cm \\
+\bottomrule
+\end{tabular}
+\caption{Hai bộ ngưỡng: cảnh báo (50/20) và hiển thị UI (100/30).}
+\label{tab:two-thresholds}
+\end{table}
+
+Đây chính là rủi ro "ngưỡng trùng lặp" đã nêu ở Chương 11 và cần được hợp nhất thành một nguồn duy nhất theo đề xuất Chương 14.
+
+\section{Tham số kỹ thuật JSN-SR04T}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Thông số} & \textbf{Giá trị} \\
+\midrule
+Điện áp hoạt động & 5\,V (V3.0 tương thích 3,3\,V) \\
+Tầm đo & 20\,cm -- 600\,cm (firmware giới hạn 25--500\,cm) \\
+Góc quét (FOV) & $\approx 75^{\circ}$ \\
+Sai số & $\pm$3\,cm (điển hình) \\
+Chống nước & IP66 \\
+Độ rộng xung Trigger & $\ge$ 10\,$\mu$s (firmware dùng 20\,$\mu$s) \\
+Xung Echo & tỉ lệ với khoảng cách ($\approx$58\,$\mu$s/cm) \\
+\bottomrule
+\end{tabular}
+\caption{Thông số JSN-SR04T dùng trong dự án.}
+\label{tab:sr04t}
+\end{table}
+
+\section{Topic MQTT}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Hướng} & \textbf{Topic} & \textbf{Mô tả} \\
+\midrule
+Node $\rightarrow$ Cloud & \code{v1/devices/me/telemetry} & Telemetry khoảng cách 2\,Hz \\
+Cloud $\rightarrow$ Screen & \code{v1/devices/me/attributes} & Shared Attributes (trạng thái cảnh báo, relay, buzzer) \\
+\bottomrule
+\end{tabular}
+\caption{Các topic MQTT chính với CoreIoT.}
+\label{tab:mqtt-topics}
+\end{table}
+
+% =====================================================================
+\chapter*{Phụ lục C}
+\addcontentsline{toc}{chapter}{Phụ lục C. Thuật ngữ tiếng Việt -- Anh}
+\markboth{PHỤ LỤC C — THUẬT NGỮ}{}
+
+\section*{Thuật ngữ chung}
+\addcontentsline{toc}{section}{Thuật ngữ chung}
+
+\begin{longtable}{@{}p{5.2cm}p{5.2cm}p{5.2cm}@{}}
+\toprule
+\textbf{Tiếng Việt} & \textbf{Tiếng Anh} & \textbf{Chú thích} \\
+\midrule
+\endhead
+Điểm mù & Blind spot / No-Zone & Vùng không quan sát được quanh xe tải \\
+Vật cản & Obstacle & Người, xe, chướng ngại \\
+Cảm biến siêu âm & Ultrasonic sensor & Đo khoảng cách bằng sóng âm \\
+Thời gian bay & Time-of-Flight (ToF) & Nguyên lý đo $d = v\cdot t/2$ \\
+Vùng phủ sóng & Field of View (FOV) & Góc quét hiệu dụng ($\approx$75°) \\
+Cảnh báo & Warning / Alarm & Trạng thái phát hiện nguy hiểm \\
+Nguy hiểm & Danger & Mức cảnh báo cao nhất \\
+Vi điều khiển & Microcontroller (MCU) & ESP32-S3 \\
+Nhúng & Embedded & Hệ thống chuyên dụng trong thiết bị \\
+Cabin & Cabin / Cab & Buồng lái xe \\
+\bottomrule
+\end{longtable}
+
+\section*{Thuật ngữ phần mềm}
+\addcontentsline{toc}{section}{Thuật ngữ phần mềm}
+
+\begin{longtable}{@{}p{5.2cm}p{5.2cm}p{5.2cm}@{}}
+\toprule
+\textbf{Tiếng Việt} & \textbf{Tiếng Anh} & \textbf{Chú thích} \\
+\midrule
+\endhead
+Tác vụ / công việc & Task & Đơn vị thực thi trong FreeRTOS \\
+Không chặn & Non-blocking & Không dừng chương trình chờ \\
+Ngắt & Interrupt (ISR) & Cơ chế phản ứng tức thời với sự kiện \\
+Bộ lọc & Filter & Làm sạch tín hiệu đo \\
+Cụm & Cluster & Nhóm mẫu gần nhau trong bộ lọc \\
+Làm mượt & Exponential Moving Average (EMA) & Trung bình động có trọng số \\
+Hàng đợi thông điệp & Message Queue & Cơ chế truyền dữ liệu giữa task \\
+Bảng điều khiển & Dashboard & Màn hình hiển thị tổng hợp \\
+Dữ liệu từ xa & Telemetry & Dữ liệu gửi từ thiết bị lên cloud \\
+Thuộc tính dùng chung & Shared Attributes & Dữ liệu trạng thái đẩy từ cloud xuống \\
+Máy chủ quản lý tin & Message Broker & Trung tâm của MQTT \\
+Phân vùng flash & Partition table & Bố trí vùng nhớ flash \\
+Bộ nhớ PSRAM & PSRAM & RAM ngoài tốc độ cao \\
+\bottomrule
+\end{longtable}
+
+\section*{Thuật ngữ viết tắt}
+\addcontentsline{toc}{section}{Thuật ngữ viết tắt}
+
+\begin{longtable}{@{}p{3.2cm}p{9.4cm}@{}}
+\toprule
+\textbf{Viết tắt} & \textbf{Ý nghĩa} \\
+\midrule
+\endhead
+ADC & Analog-to-Digital Converter \\
+ADR & Architecture Decision Record \\
+BOM & Bill of Materials \\
+BSP & Board Support Package \\
+EMA & Exponential Moving Average \\
+FOV & Field of View \\
+GPIO & General-Purpose Input/Output \\
+IDF & Espressif IoT Development Framework \\
+ISR & Interrupt Service Routine \\
+LCD & Liquid Crystal Display \\
+LVGL & LittlevGL (thư viện đồ họa) \\
+MCU & Microcontroller \\
+MQTT & Message Queuing Telemetry Transport \\
+NVS & Non-Volatile Storage \\
+OTA & Over-The-Air (cập nhật từ xa) \\
+RTOS & Real-Time Operating System \\
+SDK & Software Development Kit \\
+ToF & Time-of-Flight \\
+UART & Universal Asynchronous Receiver/Transmitter \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+% Chương 18 — Nhận xét chi tiết dự án và giải pháp đề xuất
+% (bổ sung vào phần cuối báo cáo sau khi đối chiếu mã nguồn)
+% =====================================================================
+\chapter{Nhận xét chi tiết dự án và giải pháp đề xuất}
+
+\section{Phạm vi và phương pháp nhận xét}
+
+Chương này tổng hợp các nhận xét chi tiết khi đối chiếu mã nguồn hiện tại với thực tế vận hành của hệ thống. Nội dung đi từ những điểm mạnh về kiến trúc, đến từng vấn đề cụ thể kèm phân tích nguyên nhân và giải pháp khắc phục, kết thúc bằng bảng ưu tiên xử lý. Mọi nhận xét đều tham chiếu trực tiếp vị trí dòng trong mã nguồn để dễ kiểm chứng.
+
+Đối tượng khảo sát:
+\begin{itemize}[nosep]
+    \item \code{firmware/sensor-node} — toàn bộ thư mục \code{src/} và \code{include/}.
+    \item \code{firmware/waveshare-screen} — \code{src/main.c}, \code{src/bsp/} và ba component.
+    \item \code{cloud/coreiot/rule\_chain/supersonic\_rule\_chain.json}.
+    \item Các tài liệu: \code{README.md}, \code{docs/API\_GUIDE.md}, \code{SECURITY.md}.
+\end{itemize}
+
+\section{Điểm mạnh của hệ thống}
+
+\begin{itemize}[nosep]
+    \item \textbf{Đo không chặn bằng ngắt phần cứng:} xung Echo được bắt bằng ISR trên cả hai cạnh và báo hiệu qua semaphore (\code{UltrasonicSensor.cpp:20--35}); task đo chỉ \emph{ngủ} chờ thay vì busy-wait.
+    \item \textbf{Tách task hợp lý trên hai lõi:} \code{sensorTask}/\code{appTask} ghim core 1, \code{networkTask} ghim core 0 (\code{main.cpp:326--354}); chu kỳ đo giữ đều nhờ \code{vTaskDelayUntil} (\code{main.cpp:150}).
+    \item \textbf{Bộ lọc phù hợp vi điều khiển:} cụm median + EMA + xác nhận bước nhảy, không dùng STL/cấp phát động (\code{DistanceFilter.cpp:266--361}).
+    \item \textbf{Chia sẻ dữ liệu an toàn:} \code{SharedState} bảo vệ bởi mutex có timeout (\code{SharedState.cpp:19,33}).
+    \item \textbf{Quy ước khóa LVGL chặt chẽ:} callback Wi-Fi/MQTT dùng timeout 100\,ms thay vì chờ vô hạn nên không làm treo event loop (\code{main.c:31--47}).
+    \item \textbf{Rule-Chain được version hóa} kèm comment trong repo; buzzer vật lý hoạt động cục bộ, không phụ thuộc round-trip cloud nên độ trễ thấp.
+    \item \textbf{Tài liệu đầy đủ:} README, API\_GUIDE, ADR, nhật ký triển khai, SECURITY, CHANGELOG và báo cáo LaTeX.
+\end{itemize}
+
+\section{Các vấn đề phát hiện và giải pháp}
+
+\subsection{Cờ \code{is\_stale} được khai báo nhưng không được sử dụng}
+
+\textbf{Hiện trạng.} Struct \code{sensor\_reading\_t} có cờ \code{is\_stale} (\code{sensor\_model.h:43}), được gán \code{true} khi khởi tạo (\code{sensor\_model.c:35}) và \code{false} khi nhận dữ liệu (\code{sensor\_model.c:54}), nhưng \emph{không một nơi nào trong \code{ui\_dashboard} đọc cờ này}. Hàm \code{coreiot\_client\_has\_recent\_data()} (\code{coreiot\_client.c:161}) cũng không được gọi ở bất kỳ đâu.
+
+\textbf{Hệ quả} (hiện chỉ có 2/6 cảm biến phần cứng, bốn slot còn lại không bao giờ nhận dữ liệu):
+\begin{itemize}[nosep]
+    \item Bốn cảm biến không dữ liệu giữ nguyên giá trị 0 (\code{sensor\_model.c:33}); mà \code{sensor\_model\_classify(0)} trả về \code{DANGER} (\code{sensor\_model.c:84--92}).
+    \item Sidebar hiển thị \code{"S1 (Front): 0 cm"} màu đỏ và vòng cung nhấp nháy DANGER cho cả bốn ô trống.
+    \item \code{evaluate\_hazard()} lấy vùng xấu nhất trong sáu cảm biến (\code{ui\_dashboard.c:607--619}) nên \code{OVERALL: DANGER} xuất hiện vĩnh viễn dù không có chướng ngại thật.
+    \item Heuristic xe cắt ngang cũng sai theo: \code{front\_close} so với \code{SENSOR\_ID\_FRONT} luôn bằng 0 nên luôn coi là "gần"; cộng với \code{s\_prev\_distance\_cm} khởi tạo 0 (\code{ui\_dashboard.c:78}) nên lần cập nhật đầu tiên của mỗi cảm biến luôn có delta $\ge$ 40\,cm và kích hoạt cảnh báo giả (\code{ui\_dashboard.c:621--636}).
+\end{itemize}
+
+\textbf{Giải pháp.} (1) \code{evaluate\_hazard()} và các hàm hiển thị phải bỏ qua cảm biến có \code{is\_stale == true}; (2) bổ sung tầng \emph{tuổi dữ liệu}: nếu không nhận MQTT quá một ngưỡng thì coi toàn bộ dữ liệu là cũ và chuyển UI về trạng thái không có dữ liệu (``--'') (tái sử dụng \code{coreiot\_client\_has\_recent\_data}). Đoạn sửa gợi ý:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Giải pháp gợi ý — bỏ qua cảm biến stale khi đánh giá hazard.}, label={lst:fix-stale}]
+static void evaluate_hazard(void)
+{
+    sensor_reading_t readings[SENSOR_MODEL_COUNT];
+    sensor_model_get_all(readings);
+
+    sensor_zone_t worst = SENSOR_ZONE_SAFE;
+    bool has_live_data = false;
+
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        if (readings[i].is_stale) continue;   // chua co du lieu: bo qua
+        has_live_data = true;
+        sensor_zone_t z = sensor_model_classify(readings[i].distance_cm);
+        if (z > worst) worst = z;
+    }
+
+    // Khong con du lieu song (mat MQTT) -> hien thi "--" thay vi DANGER
+    if (!has_live_data) {
+        /* chuyen UI ve trang thai khong co du lieu */
+        return;
+    }
+    /* ...cap nhat OVERALL theo worst nhu cu... */
+}
+\end{lstlisting}
+\emph{Nguồn gốc vấn đề: \code{firmware/waveshare-screen/components/ui\_dashboard/ui\_dashboard.c:602} và \code{components/sensor\_model/sensor\_model.c:33}.}
+
+\subsection{Hai bộ ngưỡng không nhất quán}
+
+\textbf{Hiện trạng.} Hệ thống có hai bộ ngưỡng song song (xem Bảng~\ref{tab:two-thresholds} ở Phụ lục B): cảnh báo thật (buzzer + Rule-Chain) dùng 50/20\,cm, còn phân loại màu UI dùng 100/30\,cm.
+
+\textbf{Hệ quả:}
+\begin{itemize}[nosep]
+    \item Dải 20--30\,cm: server báo \code{WARNING}, còi kêu 3\,s/lần nhưng UI hiện \code{DANGER} đỏ nhấp nháy.
+    \item Dải 50--100\,cm: server báo \code{NORMAL}/\code{OFF} nhưng UI vẫn hiện \code{CAUTION} vàng.
+\end{itemize}
+
+\textbf{Giải pháp.} Hợp nhất về một nguồn cấu hình duy nhất: sinh hằng số cho cả firmware, Rule-Chain JS và UI từ cùng một bảng cấu hình (đề xuất chi tiết tại Chương 14). Nếu bắt buộc giữ hai bộ ngưỡng vì vai trò khác nhau (cảnh báo hành động vs hiển thị thông tin) thì phải ghi rõ trong tài liệu và đặt tên hằng số theo vai trò để tránh nhầm lẫn.
+
+\subsection{Bí mật hardcode và MQTT không TLS}
+
+\textbf{Hiện trạng.} SSID/mật khẩu Wi-Fi và token MQTT nằm trực tiếp trong \code{CoreiotConfig.h:15--20} (\code{sensor-node}) và \code{coreiot\_client.h} (\code{waveshare-screen}); broker dùng cổng 1883 không mã hóa. Nếu repository được công khai trên GitHub, toàn bộ bí mật này bị lộ.
+
+\textbf{Giải pháp:}
+\begin{itemize}[nosep]
+    \item Chuyển thông số kết nối sang \code{menuconfig}/Kconfig hoặc lưu vào NVS, cấp phát tại thời điểm nạp (vùng \code{nvs} đã có sẵn trong phân vùng).
+    \item Cấu hình MQTT over TLS (cổng 8883) ở cả hai node; token không truyền dạng plaintext.
+    \item Rà soát lại \code{.gitignore} và lịch sử commit để không lưu token cũ.
+\end{itemize}
+
+\subsection{Hằng số và literal rải rác}
+
+\textbf{Hiện trạng.} \code{appTask} dùng literal \code{50.0f} (\code{main.cpp:172}) trong khi ngưỡng cảnh báo đã có hằng số \code{BUZZER\_WARNING\_DISTANCE\_CM} (\code{Config.h:96}). Nếu đổi ngưỡng sau này, hai nơi sẽ lệch nhau mà trình biên dịch không phát hiện.
+
+\textbf{Giải pháp.} Thay literal bằng hằng số đã khai báo; đặt tên hằng số theo vai trò (ví dụ \code{WARNING\_THRESHOLD\_CM}) thay vì theo thiết bị (\code{BUZZER\_...}) để nhiều thành phần dùng chung.
+
+\subsection{Dải đo không thống nhất giữa các lớp}
+
+\textbf{Hiện trạng.} \code{sensor-node} kẹp vùng đo 25--500\,cm (\code{Config.h:32--33}), còn \code{sensor\_model.h:18--19} khai báo 20--600\,cm theo datasheet; JSN-SR04T thực tế khuyến nghị $\approx$25--450\,cm.
+
+\textbf{Giải pháp.} Thống nhất theo datasheet, đặt ở một chỗ duy nhất (đã có đề xuất mở rộng \code{Config.h} tại Chương 14, mục~\ref{lst:cfg6}) và dùng chung cho cả hai firmware.
+
+\subsection{Chức năng chưa được nối dây (dead code)}
+
+\textbf{Hiện trạng.} \code{coreiot\_client\_has\_recent\_data()} được cài đặt nhưng không được gọi, và \code{ui\_dashboard\_set\_hazard\_warning()} không nơi nào gọi — khiến tính năng cảnh báo "xe cắt ngang" ép buộc nằm im, trong khi heuristic tự động lại đang bị ảnh hưởng bởi vấn đề \code{is\_stale} ở trên.
+
+\textbf{Giải pháp.} Nối dây hai hàm này vào luồng dữ liệu thật (gọi \code{set\_hazard\_warning} khi nhận sự kiện từ Rule-Chain, dùng \code{has\_recent\_data} trong timer 2\,s của UI) hoặc xóa bỏ để tránh nhầm lẫn khi bảo trì.
+
+\subsection{Các điểm nhỏ khác}
+
+\begin{itemize}[nosep]
+    \item \code{wifi\_config.sta.threshold.authmode = WIFI\_AUTH\_OPEN} (\code{coreiot\_client.c:136}) cho phép chấp nhận cả mạng mở; nên siết tối thiểu WPA2.
+    \item Log toàn bộ payload MQTT (\code{coreiot\_client.c:69}) hiện chấp nhận được, nhưng nên tối giản nếu sau này thêm field nhạy cảm.
+    \item Màn hình chưa hiển thị trạng thái "mất dữ liệu" — liên quan trực tiếp tới vấn đề \code{is\_stale} ở Mục 18.3.1.
+\end{itemize}
+
+\section{Bảng tổng hợp ưu tiên xử lý}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}clp{4.6cm}p{6.2cm}@{}}
+\toprule
+\textbf{Ưu tiên} & \textbf{Vấn đề} & \textbf{Mức độ} & \textbf{Giải pháp} \\
+\midrule
+P1 & \code{is\_stale} không được dùng, 4/6 cảm biến hiện DANGER giả & Cao & Lọc stale khi đánh giá hazard; tái dùng \code{has\_recent\_data} \\
+P1 & Heuristic xe cắt ngang báo giả (front = 0, delta khởi tạo 0) & Cao & Gate bằng \code{is\_stale}; không phụ thuộc front chưa có dữ liệu \\
+P2 & Hai bộ ngưỡng 50/20 vs 100/30 & Trung bình & Một nguồn cấu hình duy nhất \\
+P2 & WiFi/token hardcode + MQTT không TLS & Cao (bảo mật) & Kconfig/NVS + TLS 8883 \\
+P3 & Literal \code{50.0f} trong \code{appTask} & Thấp & Dùng hằng số chung \\
+P3 & Dải đo 25--500 vs 20--600 & Thấp & Thống nhất theo datasheet \\
+P3 & Dead code (\code{has\_recent\_data}, \code{set\_hazard\_warning}) & Thấp & Nối dây hoặc xóa \\
+P3 & \code{authmode = OPEN}, log toàn bộ payload & Thấp & Siết WPA2, tối giản log \\
+\bottomrule
+\end{tabular}
+\caption{Tổng hợp vấn đề và mức ưu tiên xử lý.}
+\label{tab:review-priority}
+\end{table}
+
+\section{Kết luận của phần nhận xét}
+
+Hệ thống có nền tảng kiến trúc tốt, mọi quyết định thiết kế đều có lý do rõ ràng và được tài liệu hóa đầy đủ. Các vấn đề phát hiện tập trung chủ yếu ở hai nhóm: \emph{tầng hiển thị} chưa tiêu thụ cờ \code{is\_stale} (gây hiển thị DANGER giả và cảnh báo xe cắt ngang sai) và \emph{thống nhất cấu hình} (ngưỡng, dải đo, hằng số). Cả hai nhóm đều có thể khắc phục nhanh, không đụng tới kiến trúc lõi, và cải thiện đáng kể độ tin cậy khi mở rộng lên đủ 6 cảm biến như đề xuất ở Phần III.
