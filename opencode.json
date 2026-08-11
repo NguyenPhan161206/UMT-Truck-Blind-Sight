@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    "CONTRIBUTING.md",
+    "docs/API_GUIDE.md",
+    "SECURITY.md",
+    "firmware/waveshare-screen/CLAUDE.md"
+  ],
+  "skills": {
+    "paths": [".agents/skills"]
+  }
+}
