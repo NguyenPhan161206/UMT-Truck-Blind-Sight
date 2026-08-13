@@ -24,7 +24,9 @@
 
 // Tần suất publish lên CoreIoT (tách biệt với MEASURE_INTERVAL_MS
 // trong Config.h - vòng lặp đo/lọc cục bộ vẫn giữ nguyên tốc độ).
-static const uint32_t COREIOT_PUBLISH_INTERVAL_MS = 500;
+// 250ms: tăng tính realtime cho màn hình dashboard, giảm độ trễ demo
+// (trước đây 500ms).
+static const uint32_t COREIOT_PUBLISH_INTERVAL_MS = 250;
 
 // Khoảng cách tối thiểu giữa các lần thử kết nối lại MQTT khi mất kết nối.
 static const uint32_t COREIOT_MQTT_RETRY_INTERVAL_MS = 3000;

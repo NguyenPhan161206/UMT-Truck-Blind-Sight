@@ -28,6 +28,12 @@ static const char *TAG = "ui_dashboard";
 #define COLOR_SAFE        0x00C853
 #define COLOR_CAUTION     0xFFD600
 #define COLOR_DANGER      0xFF1744
+#define COLOR_STALE       0x64748B
+
+// If no MQTT data has arrived within this window, the UI renders "-- cm / NO DATA"
+// instead of keeping a frozen last reading (avoids a stuck DANGER after the feed dies).
+#define STALE_DATA_TIMEOUT_MS 2000
+#define STALE_CHECK_INTERVAL_MS 1000
 
 // Fast-change threshold (cm) used by the crossing-traffic hazard heuristic.
 #define CROSSING_DELTA_CM 40
@@ -71,6 +77,7 @@ static lv_obj_t *s_lbl_sys_heap;
 static lv_obj_t *s_lbl_sys_min_heap;
 static lv_obj_t *s_lbl_sys_uptime;
 static lv_timer_t *s_sys_info_timer;
+static lv_timer_t *s_stale_check_timer;
 static bool s_alarm_muted = false;
 
 static sensor_arc_t s_arcs[SENSOR_MODEL_COUNT];
@@ -548,6 +555,10 @@ static lv_obj_t *build_system_page(lv_obj_t *parent)
     return page;
 }
 
+static lv_obj_t *build_system_page(lv_obj_t *parent);
+
+static void stale_check_timer_cb(lv_timer_t *timer);
+
 void ui_dashboard_init(void)
 {
     sensor_model_init();
@@ -595,6 +606,7 @@ void ui_dashboard_init(void)
     lv_obj_add_event_cb(s_tab_btn_system, tab_system_cb, LV_EVENT_CLICKED, NULL);
 
     s_sys_info_timer = lv_timer_create(sys_info_timer_cb, 2000, NULL);
+    s_stale_check_timer = lv_timer_create(stale_check_timer_cb, STALE_CHECK_INTERVAL_MS, NULL);
 
     ESP_LOGI(TAG, "Collision dashboard UI initialized");
 }
@@ -604,27 +616,41 @@ static void evaluate_hazard(void)
     sensor_reading_t readings[SENSOR_MODEL_COUNT];
     sensor_model_get_all(readings);
 
+    bool any_live = false;
     sensor_zone_t worst = SENSOR_ZONE_SAFE;
     for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        if (readings[i].is_stale) {
+            continue;
+        }
+        any_live = true;
         sensor_zone_t z = sensor_model_classify(readings[i].distance_cm);
         if (z > worst) worst = z;
     }
 
     if (s_lbl_hazard_overall) {
-        const char *text = worst == SENSOR_ZONE_DANGER ? "OVERALL: DANGER"
-                          : worst == SENSOR_ZONE_CAUTION ? "OVERALL: CAUTION"
-                          : "OVERALL: SAFE";
-        lv_label_set_text(s_lbl_hazard_overall, text);
-        lv_obj_set_style_text_color(s_lbl_hazard_overall, zone_color(worst), 0);
+        if (!any_live) {
+            lv_label_set_text(s_lbl_hazard_overall, "OVERALL: NO DATA");
+            lv_obj_set_style_text_color(s_lbl_hazard_overall, lv_color_hex(COLOR_STALE), 0);
+        } else {
+            const char *text = worst == SENSOR_ZONE_DANGER ? "OVERALL: DANGER"
+                              : worst == SENSOR_ZONE_CAUTION ? "OVERALL: CAUTION"
+                              : "OVERALL: SAFE";
+            lv_label_set_text(s_lbl_hazard_overall, text);
+            lv_obj_set_style_text_color(s_lbl_hazard_overall, zone_color(worst), 0);
+        }
     }
 
     // Crossing-traffic heuristic: the front sensor is close AND a side sensor's reading is
     // moving fast (large frame-to-frame delta), suggesting cross traffic passing the flank.
-    bool front_close = readings[SENSOR_ID_FRONT].distance_cm < CROSSING_FRONT_THRESHOLD_CM;
+    bool front_close = !readings[SENSOR_ID_FRONT].is_stale
+                       && readings[SENSOR_ID_FRONT].distance_cm < CROSSING_FRONT_THRESHOLD_CM;
 
     bool side_changing_fast = false;
     const char *crossing_sensor = NULL;
     for (int i = SENSOR_ID_LEFT_FRONT; i <= SENSOR_ID_RIGHT_REAR; i++) {
+        if (readings[i].is_stale) {
+            continue;
+        }
         int32_t delta = (int32_t)readings[i].distance_cm - (int32_t)s_prev_distance_cm[i];
         if (delta < 0) delta = -delta;
         if (delta >= CROSSING_DELTA_CM) {
@@ -650,6 +676,57 @@ static void evaluate_hazard(void)
 
     for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
         s_prev_distance_cm[i] = readings[i].distance_cm;
+    }
+}
+
+static void render_sensor_stale(sensor_id_t id)
+{
+    if (s_rows[id].row_value_lbl) {
+        lv_label_set_text_fmt(s_rows[id].row_value_lbl, "%s: -- cm  NO DATA",
+                              k_sensor_labels[id]);
+        lv_obj_set_style_text_color(s_rows[id].row_value_lbl, lv_color_hex(COLOR_STALE), 0);
+    }
+
+    if (s_arcs[id].arc) {
+        if (s_arcs[id].blink_running) {
+            lv_anim_delete(s_arcs[id].arc, blink_anim_cb);
+            s_arcs[id].blink_running = false;
+            lv_obj_set_style_arc_opa(s_arcs[id].arc, LV_OPA_COVER, LV_PART_INDICATOR);
+        }
+        lv_obj_set_style_arc_color(s_arcs[id].arc, lv_color_hex(COLOR_STALE), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_opa(s_arcs[id].arc, LV_OPA_40, LV_PART_INDICATOR);
+    }
+}
+
+static void render_all_stale(void)
+{
+    sensor_reading_t readings[SENSOR_MODEL_COUNT];
+    sensor_model_get_all(readings);
+
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        if (readings[i].is_stale) {
+            render_sensor_stale((sensor_id_t)i);
+        }
+    }
+
+    if (s_lbl_relay_state) {
+        lv_label_set_text(s_lbl_relay_state, "RELAY: -- | NO DATA");
+        lv_obj_set_style_text_color(s_lbl_relay_state, lv_color_hex(COLOR_STALE), 0);
+    }
+    if (s_lbl_buzzer_state) {
+        lv_label_set_text(s_lbl_buzzer_state, "BUZZER: --");
+        lv_obj_set_style_text_color(s_lbl_buzzer_state, lv_color_hex(COLOR_STALE), 0);
+    }
+
+    evaluate_hazard();
+}
+
+static void stale_check_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!coreiot_client_has_recent_data(STALE_DATA_TIMEOUT_MS)) {
+        sensor_model_mark_all_stale();
+        render_all_stale();
     }
 }
 

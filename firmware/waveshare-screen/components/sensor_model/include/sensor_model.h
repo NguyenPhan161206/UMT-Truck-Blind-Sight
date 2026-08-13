@@ -54,6 +54,13 @@ void sensor_model_init(void);
 void sensor_model_set_distance(sensor_id_t id, uint16_t distance_cm);
 
 /**
+ * @brief Mark every sensor as stale (no live data). The UI uses this to stop
+ *        showing a frozen last value (e.g. a stuck DANGER) once the MQTT feed
+ *        goes silent. Thread-safe.
+ */
+void sensor_model_mark_all_stale(void);
+
+/**
  * @brief Read a single sensor's current reading. Thread-safe.
  */
 sensor_reading_t sensor_model_get(sensor_id_t id);

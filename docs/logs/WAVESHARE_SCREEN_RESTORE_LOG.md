@@ -55,6 +55,16 @@ PIP_INDEX_URL=https://pypi.org/simple ~/.venv-pio/bin/pio run -e yolo_uno
 2. **WiFi không kết nối (Reason 201 NO_AP_FOUND)**: SSID `HCMUT-MEETING` không có ở quán cà phê; đổi sang hotspot `Ngôn luyền` (chú ý phân biệt hoa/thường — nmcli hiển thị `Ngôn luyền` với chữ "l" thường).
 3. **Monitor terminal lỗi non-TTY** (`pio device monitor` fail) → dùng pyserial inline để bắt log.
 4. **Port re-enumerate** sau mỗi flash (ttyACM0↔ttyACM1) → luôn kiểm tra `ls /dev/ttyACM*` trước khi đọc log.
+5. **Màn hình "đứng hình" giữ giá trị cuối (15cm DANGER)** sau khi sim dừng — firmware cũ không có cơ chế stale: `is_stale` chỉ set `true` lúc init, không bao giờ quay lại sau khi có data; `coreiot_client_has_recent_data()` đã viết nhưng không được gọi. Đã fix (xem mục Stale Data Fix bên dưới).
+
+## Stale Data Fix (chống DANGER ảo khi mất dữ liệu)
+- **Vấn đề**: khi nguồn telemetry (sim/cảm biến) dừng, màn hình giữ nguyên giá trị + trạng thái DANGER cuối cùng, gây hiểu lầm nguy hiểm.
+- **Thay đổi**:
+  - `sensor_model.{h,c}`: thêm `sensor_model_mark_all_stale()` — đánh dấu cả 6 cảm biến `is_stale = true`.
+  - `ui_dashboard.c`: thêm timer `s_stale_check_timer` (mỗi 1s) gọi `coreiot_client_has_recent_data(2000)`; nếu không có MQTT data trong 2000ms → `mark_all_stale()` + hiển thị `-- cm NO DATA` (màu xám), arc ngừng blink, `RELAY: -- | NO DATA`, `BUZZER: --`, `OVERALL: NO DATA`. `evaluate_hazard()` bỏ qua sensor stale.
+  - `sensor-node/include/CoreiotConfig.h`: `COREIOT_PUBLISH_INTERVAL_MS` 500 → **250ms** (realtime hơn; hiệu lực khi flash sensor-node).
+- **Kết quả**: kill sim ~5s → màn hình hiển thị NO DATA (user xác nhận); chạy lại sim → dữ liệu cập nhật realtime bình thường.
+- **Độ trễ hiện tại**: sensor-node/sim publish 250–500ms + RTT cloud ~112ms → tổng ~200–500ms/lần cập nhật.
 
 ## Vận hành sau này
 - Có Yolo:Uno → build `sensor-node` (`firmware.bin` sẵn trong `firmware/sensor-node/.pio/build/yolo_uno/`), flash vào board mới, demo cảm biến vật lý + màn hình cùng lúc trên 2 board.

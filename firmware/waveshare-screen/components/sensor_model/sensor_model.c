@@ -55,6 +55,19 @@ void sensor_model_set_distance(sensor_id_t id, uint16_t distance_cm)
     xSemaphoreGive(s_mutex);
 }
 
+void sensor_model_mark_all_stale(void)
+{
+    if (s_mutex == NULL) {
+        return;
+    }
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        s_readings[i].is_stale = true;
+    }
+    xSemaphoreGive(s_mutex);
+}
+
 sensor_reading_t sensor_model_get(sensor_id_t id)
 {
     sensor_reading_t reading = {0};
