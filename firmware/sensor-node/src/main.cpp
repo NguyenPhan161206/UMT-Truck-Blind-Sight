@@ -128,18 +128,18 @@ static void sensorTask(void *pvParameters)
 
                 FilterResult result = s_filters[i].process(reading.distanceCm);
 
-                // Serial log tắt để tăng hiệu năng (tránh chặn task đo mỗi
-                // chu kỳ). Bật lại khi cần debug.
-                // Serial.printf(
-                //     "[S%u] RAW: %lu us | Raw: %s | Cluster: %s | Votes: %d | Spread: %s | Stable: %s | %s\n",
-                //     (unsigned)i,
-                //     (unsigned long)reading.durationUs,
-                //     distanceToText(true, reading.distanceCm).c_str(),
-                //     distanceToText(result.hasCluster, result.clusterCm).c_str(),
-                //     result.clusterCount,
-                //     distanceToText(result.hasSpread, result.clusterSpreadCm).c_str(),
-                //     distanceToText(result.hasOutput, result.outputCm).c_str(),
-                //     result.status);
+                // Serial log bật để demo/verify 1 cảm biến (xem kết quả lọc
+                // trực tiếp trên monitor).
+                Serial.printf(
+                    "[S%u] RAW: %lu us | Raw: %s | Cluster: %s | Votes: %d | Spread: %s | Stable: %s | %s\n",
+                    (unsigned)i,
+                    (unsigned long)reading.durationUs,
+                    distanceToText(true, reading.distanceCm).c_str(),
+                    distanceToText(result.hasCluster, result.clusterCm).c_str(),
+                    result.clusterCount,
+                    distanceToText(result.hasSpread, result.clusterSpreadCm).c_str(),
+                    distanceToText(result.hasOutput, result.outputCm).c_str(),
+                    result.status);
 
                 sharedStateSet(i, result.outputCm, result.hasOutput);
             }

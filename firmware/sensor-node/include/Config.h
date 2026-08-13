@@ -15,11 +15,10 @@ struct SensorPinConfig
 };
 
 static const SensorPinConfig SENSOR_PINS[] = {
-    {5, 6}, // Cảm biến 0
-    {7, 8}, // Cảm biến 1
+    {5, 6}, // Cảm biến 0 (S3, left_front) - DEMO 1 cam bien (Trig=GPIO5, Echo=GPIO6)
 };
 
-static const size_t SENSOR_COUNT = 2;
+static const size_t SENSOR_COUNT = 1;
 
 // =========================================================
 // CẤU HÌNH CẢM BIẾN JSN-SR04T
