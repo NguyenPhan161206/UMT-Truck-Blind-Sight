@@ -13,8 +13,9 @@ extern "C"
 {
 #endif
 
-#define COREIOT_WIFI_SSID "HCMUT-MEETING"
-#define COREIOT_WIFI_PASS "hcmut@meeting"
+// Demo WiFi (hotspot). Khi ở HCMUT dùng lại: SSID "HCMUT-MEETING", PASS "hcmut@meeting".
+#define COREIOT_WIFI_SSID "Ngôn luyền"
+#define COREIOT_WIFI_PASS "0000000000"
 #define COREIOT_MQTT_BROKER_URI "mqtt://app.coreiot.io:1883"
 #define COREIOT_MQTT_ACCESS_TOKEN "lyeFK1raLOPmjx7bEApw"
 #define COREIOT_DEVICE_ID "30287b60-8a67-11f1-84a8-c17e50898235"
