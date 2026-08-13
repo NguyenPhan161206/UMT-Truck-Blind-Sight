@@ -302,7 +302,7 @@ static void networkTask(void *pvParameters)
                 }
 
                 s_coreiotClient.publishTelemetry(payload);
-                // Serial.printf("[NET] Publish %s: %s\n", ok ? "OK" : "FAILED", payload);
+                Serial.printf("[NET] Publish %s: %s\n", s_coreiotClient.isConnected() ? "OK" : "FAILED", payload);
             }
         }
 
