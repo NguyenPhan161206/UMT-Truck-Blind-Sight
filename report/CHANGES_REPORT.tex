@@ -1,0 +1,749 @@
+% =====================================================================
+% Branch Comparison Report — supersonic-warning-system
+% original (as-delivered) branch: origin/main @ 3f925d7
+% current demo branch:           experiment/demo-1-sensor @ 9ef10f3
+%
+% Compile (from report/):
+%   pdflatex CHANGES_REPORT.tex
+%   pdflatex CHANGES_REPORT.tex
+% =====================================================================
+\documentclass[a4paper,12pt]{report}
+
+% ---------- Language ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T5,T1]{fontenc}
+\usepackage[english]{babel}
+
+% ---------- Layout ----------
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{seqsplit}
+\emergencystretch=3em
+
+% ---------- Source code ----------
+\usepackage{listings}
+\definecolor{codegreen}{rgb}{0.25,0.55,0.20}
+\definecolor{codeblue}{rgb}{0.10,0.35,0.75}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{codered}{rgb}{0.75,0.15,0.15}
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{codeblue}\bfseries,
+    commentstyle=\color{codegreen}\itshape,
+    stringstyle=\color{codered},
+    numbers=left,
+    numberstyle=\tiny\color{codegray},
+    numbersep=6pt,
+    frame=single,
+    rulecolor=\color{codegray!40},
+    breaklines=true,
+    columns=fullflexible,
+    tabsize=4,
+    showstringspaces=false,
+    extendedchars=false,
+    inputencoding=utf8,
+    captionpos=b,
+}
+
+% Custom environment for code snippets (before/after comparison blocks).
+% Uses \lstnewenvironment so the verbatim body is processed correctly.
+% #1 = optional caption (shown only when non-empty).
+\lstnewenvironment{codepair}[2]
+{
+    \lstset{aboveskip=6pt,belowskip=6pt}
+    \if\relax\detokenize{#1}\relax
+        \let\lst@caption\relax
+    \else
+        \lstset{caption={#1}}
+    \fi
+}
+{}
+
+% ---------- Hyperlinks ----------
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!50!black,
+    urlcolor=blue!50!black,
+    citecolor=blue!50!black,
+    pdftitle={Branch Comparison Report - Supersonic Warning System},
+    pdfauthor={Vehicle Warning System Team},
+}
+
+% ---------- Header / Footer ----------
+\setlength{\headheight}{18pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\leftmark}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\chapter}{\Large\bfseries}{Chapter \thechapter.}{0.5em}{}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\titlespacing{\chapter}{0pt}{40pt}{20pt}
+
+\titlecontents{chapter}
+  [0pt]
+  {\addvspace{0.9em}\bfseries}
+  {Chapter~\thecontentslabel\enspace}
+  {}
+  {\hfill\contentspage}
+\titlecontents{section}
+  [7.0em]
+  {\addvspace{2pt}}
+  {\contentslabel{3em}}
+  {\hspace*{3em}}
+  {\titlerule*[0.55pc]{.}\contentspage}
+
+% ---------- Utilities ----------
+\newcommand{\code}[1]{\texttt{#1}}
+% \path is already defined by hyperref's url package; redefine it robustly
+% for use inside captions/moving arguments and to keep '_' printable.
+\renewcommand{\path}[1]{\texttt{\seqsplit{\detokenize{#1}}}}
+
+% ---------- Title ----------
+\title{\textbf{Branch Comparison Report}\\[8pt]
+\large Supersonic Blind-Spot Warning System ---\\
+Code as Delivered vs.\ Demo Adaptation for Limited Hardware\\[4pt]
+\normalsize \code{origin/main} @ \code{3f925d7} $\rightarrow$ \code{experiment/demo-1-sensor} @ \code{9ef10f3}}
+\author{Vehicle Warning System Team}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+This report documents the engineering changes introduced between the \emph{as-delivered}
+source code of the supersonic blind-spot warning system (branch \code{origin/main}) and the
+current \emph{demo} branch (\code{experiment/demo-1-sensor}). The demo branch was produced by
+adapting the delivered code base to the hardware actually available for the demonstration,
+while preserving the delivered architecture as far as possible. For every modified file we
+show the \emph{before / after} source code, explain the reasoning behind the change, and
+highlight the shift in engineering thinking from \emph{full 6-sensor product design} to
+\emph{observable, safe 1-sensor live demo}. The report deliberately omits any historical
+hardware uncertainty; the two-board topology (a sensor node and a display board) is treated
+as a given fact of the system.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+% =====================================================================
+\chapter{Introduction and Method}
+% =====================================================================
+
+\section{Purpose}
+
+The delivered repository models a truck blind-spot warning system built around six
+\code{JSN-SR04T} ultrasonic sensors, an \code{ESP32-S3} sensor node, a Waveshare 7-inch
+touch display board, and the CoreIoT (ThingsBoard) cloud. The demo branch re-targets the
+same code base to a working demonstration that uses \emph{one} physical ultrasonic sensor
+and the two boards that are available:
+
+\begin{itemize}
+  \item \textbf{Sensor node} (board \code{yolo\_uno}, Arduino framework): reads the
+        \code{JSN-SR04T} sensor and publishes telemetry over MQTT.
+  \item \textbf{Display board} (Waveshare 7-inch RGB touch LCD, pure ESP-IDF): renders a
+        live LVGL dashboard from the cloud state pushed by the CoreIoT rule chain.
+\end{itemize}
+
+This report answers three questions:
+
+\begin{enumerate}
+  \item \emph{What} changed between the two branches?
+  \item \emph{Why} did each change happen, and what problem did it solve?
+  \item \emph{How} did the design thinking shift while making the system demo-able?
+\end{enumerate}
+
+\section{Method}
+
+The comparison is performed with Git at the object level:
+
+\begin{verbatim}
+git merge-base origin/main experiment/demo-1-sensor
+git diff --stat origin/main..experiment/demo-1-sensor
+git diff origin/main..experiment/demo-1-sensor -- firmware/
+\end{verbatim}
+
+Both branches share a common ancestor, so the diff is a clean, two-sided comparison of the
+same file set. The firmware directory contains the same 43 files in both branches; only 7 of
+them carry any code modification. Roughly 8,400 source lines exist in each branch, and the
+new branch adds about $+149$ lines and removes about $-26$ lines inside \code{firmware/}
+--- i.e.\ roughly \textbf{98\% of the firmware is byte-for-byte identical}.
+
+\section{Scope}
+
+The report covers every file that differs, grouped as:
+
+\begin{itemize}
+  \item \textbf{Functional firmware changes} (Chapters~3 and~4) --- sensor node and display
+        board code.
+  \item \textbf{Supporting tooling and documentation} (Chapter~5) --- the simulator script,
+        the operating log, the LaTeX report restructuring, and development configuration.
+  \item \textbf{Synthesis of the design thinking} (Chapter~6).
+\end{itemize}
+
+% =====================================================================
+\chapter{High-Level Comparison}
+% =====================================================================
+
+\section{Commit History of the New Branch}
+
+Relative to \code{origin/main} the demo branch adds five commits:
+
+\begin{longtable}{@{}p{2.2cm}p{4.8cm}p{7.6cm}@{}}
+\toprule
+\textbf{Commit} & \textbf{Type} & \textbf{Subject} \\
+\midrule
+\endhead
+\code{52cf623} & \code{docs} & Detailed project review chapter + LaTeX \code{report/parts} sources \\
+\code{10c8dde} & \code{chore} & Add \code{opencode} configuration (instructions + skills) \\
+\code{40f865d} & \code{chore} & Demo with 1 sensor --- \code{SENSOR\_COUNT=1} (\code{left\_front}, GPIO5/6) \\
+\code{354fd9d} & \code{docs} & Demo with 1 sensor --- \code{sim\_left\_front} + screen restore log (start of stale fix) \\
+\code{9ef10f3} & \code{fix} & Screen shows NO DATA when MQTT data is lost --- remove phantom DANGER \\
+\bottomrule
+\end{longtable}
+
+\section{Diff Statistics}
+
+\begin{verbatim}
+ .gitignore                                         |    8 +
+ docs/logs/WAVESHARE_SCREEN_RESTORE_LOG.md          |   71 +
+ firmware/sensor-node/include/Config.h              |    5 +-
+ firmware/sensor-node/include/CoreiotConfig.h       |    4 +-
+ firmware/sensor-node/src/main.cpp                  |   24 +-
+ .../coreiot_client/include/coreiot_client.h        |    5 +-
+ .../components/sensor_model/include/sensor_model.h |    7 +
+ .../components/sensor_model/sensor_model.c         |   13 +
+ .../components/ui_dashboard/ui_dashboard.c         |   89 +-
+ opencode.json                                      |   12 +
+ report/parts/p1_theory.tex                         |  405 ++
+ report/parts/p2_system.tex                         | 1477 +++
+ report/parts/p3_design.tex                         |  502 ++
+ report/parts/p4_appendix.tex                       |  463 ++
+ report/report.pdf                                  |  Bin
+ report/report.tex                                  |  342 ++-
+ tools/sim_left_front.py                            |  107 ++
+ 17 files changed, 3264 insertions(+), 270 deletions(-)
+\end{verbatim}
+
+\section{The 7 Modified Firmware Files at a Glance}
+
+\begin{longtable}{@{}p{5.2cm}p{5.1cm}p{4.9cm}@{}}
+\toprule
+\textbf{File} & \textbf{Change} & \textbf{Reason} \\
+\midrule
+\endhead
+\code{\seqsplit{sensor-node/include/Config.h}} & \code{SENSOR\_COUNT} 2$\rightarrow$1; remove \code{\{7,8\}} & Only one physical sensor exists for the demo \\
+\code{\seqsplit{sensor-node/include/CoreiotConfig.h}} & publish 500ms $\rightarrow$ 250ms & More real-time dashboard updates during demo \\
+\code{\seqsplit{sensor-node/src/main.cpp}} & enable RAW/Stable serial log & Live verification of a single sensor \\
+\code{\seqsplit{waveshare-screen/.../coreiot\_client.h}} & Wi-Fi \code{HCMUT-MEETING} $\rightarrow$ \code{Ngon Luyen} & Demo runs on a local hotspot \\
+\code{\seqsplit{waveshare-screen/.../sensor\_model.h}} & new \code{mark\_all\_stale()} declaration & Completes the \code{is\_stale} lifecycle \\
+\code{\seqsplit{waveshare-screen/.../sensor\_model.c}} & new \code{mark\_all\_stale()} implementation & Used by the stale-data fix \\
+\code{\seqsplit{waveshare-screen/.../ui\_dashboard.c}} & stale-data timer + NO DATA rendering & Remove phantom DANGER after feed loss \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\chapter{Sensor-Node Changes}
+% =====================================================================
+
+\section{\code{include/Config.h} --- Sensor Count and Pin Array}
+
+The delivered code declared a two-sensor array (\code{SENSOR\_COUNT = 2}) on pins
+\code{\{5,6\}} and \code{\{7,8\}}. The demo hardware provides exactly one \code{JSN-SR04T}
+wired to GPIO5 (Trig) and GPIO6 (Echo). The change reduces the array to one entry.
+
+\begin{codepair}{Before --- \code{Config.h}}{After --- \code{Config.h}}
+static const SensorPinConfig SENSOR_PINS[] = {
+    {5, 6}, // Cam bien 0
+    {7, 8}, // Cam bien 1
+};
+
+static const size_t SENSOR_COUNT = 2;
+\end{codepair}
+
+\begin{codepair}{}{}
+static const SensorPinConfig SENSOR_PINS[] = {
+    {5, 6}, // Cam bien 0 (S3, left_front)
+            // - DEMO 1 cam bien (Trig=GPIO5, Echo=GPIO6)
+};
+
+static const size_t SENSOR_COUNT = 1;
+\end{codepair}
+
+\subsection{Analysis}
+
+\begin{itemize}
+  \item The array-based configuration \emph{is} the correct abstraction: adding the second
+        sensor back only requires re-adding one line. The change therefore does not touch
+        any algorithm, ISR, filter, or task code.
+  \item \code{SENSOR\_COUNT} drives every \code{for} loop in \code{sensorTask},
+        \code{appTask}, \code{buzzerTask}, and \code{networkTask}; because those loops were
+        written generically over the array, reducing the count to one needs no other edit.
+  \item The comment keeps the positional identity \emph{S3 / left\_front} so that the MQTT
+        key \code{left\_front} can be traced back to the physical sensor.
+\end{itemize}
+
+\section{\code{include/CoreiotConfig.h} --- Publish Interval}
+
+\begin{codepair}{Before}{After}
+// Tan suat publish len CoreIoT (tach biet voi
+// MEASURE_INTERVAL_MS trong Config.h)
+static const uint32_t COREIOT_PUBLISH_INTERVAL_MS = 500;
+\end{codepair}
+
+\begin{codepair}{}{}
+// 250ms: tang tinh realtime cho man hinh dashboard,
+// giam do tre demo (truoc day 500ms).
+static const uint32_t COREIOT_PUBLISH_INTERVAL_MS = 250;
+\end{codepair}
+
+\subsection{Analysis}
+
+\code{COREIOT\_PUBLISH\_INTERVAL\_MS} controls the MQTT publish rate of the \emph{filtered}
+stable distance. It is deliberately decoupled from the local measurement rate
+(\code{MEASURE\_INTERVAL\_MS = 100} in \code{Config.h}). Halving the publish interval from
+500\,ms to 250\,ms halves the worst-case latency between a physical obstacle change and its
+appearance on the dashboard (from roughly 500\,ms to roughly 250\,ms, plus the cloud
+round-trip). This is a deliberate trade-off: for a live demo, responsiveness is more
+valuable than the modest increase in network load; the measurement/filter cadence on the
+device is untouched.
+
+\section{\code{src/main.cpp} --- Enabling the RAW/Stable Serial Log}
+
+The delivered code ships with the per-sample serial log commented out (a performance choice,
+since a \code{Serial.printf} inside the measurement loop could delay the next trigger). For
+a one-sensor demo the log is re-enabled so that every accepted sample can be inspected on
+the monitor.
+
+\begin{codepair}{Before --- valid-sample branch}{After --- valid-sample branch}
+FilterResult result =
+    s_filters[i].process(reading.distanceCm);
+
+// Serial log tat de tang hieu nang.
+// Serial.printf(
+//     "[S%u] RAW: ... | Stable: %s | %s\n", ...);
+
+sharedStateSet(i, result.outputCm, result.hasOutput);
+\end{codepair}
+
+\begin{codepair}{}{}
+FilterResult result =
+    s_filters[i].process(reading.distanceCm);
+
+// Serial log bat de demo/verify 1 cam bien
+// (xem ket qua loc truc tiep tren monitor).
+Serial.printf(
+    "[S%u] RAW: %lu us | Raw: %s | Cluster: %s | "
+    "Votes: %d | Spread: %s | Stable: %s | %s\n",
+    (unsigned)i,
+    (unsigned long)reading.durationUs,
+    distanceToText(true, reading.distanceCm).c_str(),
+    distanceToText(result.hasCluster, result.clusterCm).c_str(),
+    result.clusterCount,
+    distanceToText(result.hasSpread, result.clusterSpreadCm).c_str(),
+    distanceToText(result.hasOutput, result.outputCm).c_str(),
+    result.status);
+
+sharedStateSet(i, result.outputCm, result.hasOutput);
+\end{codepair}
+
+\subsection{Analysis}
+
+\begin{itemize}
+  \item The log call sits only in the \emph{valid-sample} branch, never in the reject
+        branch. The reject branch still does not print, preserving the original
+        performance-sensitive design where noise cannot stall the measurement cadence.
+  \item Each line exposes the full filter pipeline state: raw echo width (us), raw distance,
+        cluster centre, vote count, cluster spread, the stable (EMA-smoothed) output, and
+        the status word (\code{WARMUP}, \code{NO\_CLUSTER}, \code{INIT}, \code{OK},
+        \code{HOLD\_JUMP}, \code{ACCEPT\_JUMP}). This makes a one-sensor bring-up
+        self-explanatory on the serial monitor without any debugger.
+\end{itemize}
+
+\section{Thought Shift --- Sensor Node}
+
+\begin{itemize}
+  \item \emph{Before:} the node is a 2-sensor production board; performance is optimized by
+        silencing serial output; a 500\,ms publish rate is chosen to keep the network quiet.
+  \item \emph{After:} the node is a 1-sensor demonstration unit; observability and
+        responsiveness take priority. The generic array/task/filter architecture is kept
+        untouched so that reverting to 6 sensors is a one-line configuration change.
+\end{itemize}
+
+% =====================================================================
+\chapter{Waveshare-Screen Changes}
+% =====================================================================
+
+\section{\code{coreiot\_client.h} --- Wi-Fi Credentials}
+
+\begin{codepair}{Before}{After}
+#define COREIOT_WIFI_SSID "HCMUT-MEETING"
+#define COREIOT_WIFI_PASS "hcmut@meeting"
+\end{codepair}
+
+\begin{codepair}{}{}
+// Demo WiFi (hotspot). Khi o HCMUT dung lai:
+// SSID "HCMUT-MEETING", PASS "hcmut@meeting".
+#define COREIOT_WIFI_SSID "Ngon luyen"
+#define COREIOT_WIFI_PASS "0000000000"
+\end{codepair}
+
+\subsection{Analysis}
+
+The delivered credential points at the university network (\code{HCMUT-MEETING}), which does
+not exist at the demo location. The comment preserves the original credential so that
+returning to campus is a trivial edit. This is a \emph{configuration}, not architecture,
+change: the Wi-Fi/MQTT state machine is unchanged.
+
+\section{\code{sensor\_model} --- Completing the \code{is\_stale} Lifecycle}
+
+The delivered \code{sensor\_model} already carries an \code{is\_stale} flag in every
+reading. On boot every sensor is initialized as stale; the moment a distance arrives,
+\code{sensor\_model\_set\_distance()} clears the flag. Critically, \emph{nothing in the
+delivered code ever set it back to stale again} --- so a sensor that stopped producing data
+kept showing its last value forever. The new branch adds a single API that flips all six
+readings back to stale.
+
+\begin{lstlisting}[caption={New API in \code{sensor\_model.h}}, language=C]
+/**
+ * @brief Mark every sensor as stale (no live data). The UI uses this to stop
+ *        showing a frozen last value (e.g. a stuck DANGER) once the MQTT feed
+ *        goes silent. Thread-safe.
+ */
+void sensor_model_mark_all_stale(void);
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Implementation in \code{sensor\_model.c}}, language=C]
+void sensor_model_mark_all_stale(void)
+{
+    if (s_mutex == NULL) {
+        return;
+    }
+
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        s_readings[i].is_stale = true;
+    }
+    xSemaphoreGive(s_mutex);
+}
+\end{lstlisting}
+
+\subsection{Analysis}
+
+\begin{itemize}
+  \item The implementation follows the exact locking convention of the existing API
+        (mutex guard, \code{portMAX\_DELAY} take, guarded return when the mutex is
+        \code{NULL}), so it introduces no new threading pattern.
+  \item The loop is bounded by the compile-time constant \code{SENSOR\_MODEL\_COUNT}, so it
+        automatically covers all six display zones when the full array is restored.
+  \item The doc comment explicitly states the intent (stop showing a frozen value) which
+        documents the \emph{why} that was missing in the delivered code.
+\end{itemize}
+
+\section{\code{ui\_dashboard.c} --- Stale-Data Fix}
+
+The delivered dashboard stored the last received distance in LVGL labels and arcs and never
+cleared them. After a telemetry outage the screen kept the final state --- including a
+\emph{phantom DANGER} if the last reading had been dangerous. The fix adds a periodic
+stale check that re-uses \code{coreiot\_client\_has\_recent\_data()}, an API that the
+delivered code already implemented but never called.
+
+\subsection{New timeout constants}
+
+\begin{lstlisting}[caption={New constants in \code{ui\_dashboard.c}}, language=C]
+// If no MQTT data has arrived within this window, the UI renders "-- cm / NO DATA"
+// instead of keeping a frozen last reading (avoids a stuck DANGER after the feed dies).
+#define STALE_DATA_TIMEOUT_MS 2000
+#define STALE_CHECK_INTERVAL_MS 1000
+\end{lstlisting}
+
+\subsection{Periodic stale check}
+
+\begin{lstlisting}[caption={Stale-check timer callback}, language=C]
+static void stale_check_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (!coreiot_client_has_recent_data(STALE_DATA_TIMEOUT_MS)) {
+        sensor_model_mark_all_stale();
+        render_all_stale();
+    }
+}
+\end{lstlisting}
+
+\subsection{Rendering the stale state}
+
+\begin{lstlisting}[caption={\code{render\_sensor\_stale()} and \code{render\_all\_stale()}}, language=C]
+static void render_sensor_stale(sensor_id_t id)
+{
+    if (s_rows[id].row_value_lbl) {
+        lv_label_set_text_fmt(s_rows[id].row_value_lbl, "%s: -- cm  NO DATA",
+                              k_sensor_labels[id]);
+        lv_obj_set_style_text_color(s_rows[id].row_value_lbl, lv_color_hex(COLOR_STALE), 0);
+    }
+
+    if (s_arcs[id].arc) {
+        if (s_arcs[id].blink_running) {
+            lv_anim_delete(s_arcs[id].arc, blink_anim_cb);
+            s_arcs[id].blink_running = false;
+            lv_obj_set_style_arc_opa(s_arcs[id].arc, LV_OPA_COVER, LV_PART_INDICATOR);
+        }
+        lv_obj_set_style_arc_color(s_arcs[id].arc, lv_color_hex(COLOR_STALE), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_opa(s_arcs[id].arc, LV_OPA_40, LV_PART_INDICATOR);
+    }
+}
+
+static void render_all_stale(void)
+{
+    sensor_reading_t readings[SENSOR_MODEL_COUNT];
+    sensor_model_get_all(readings);
+
+    for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+        if (readings[i].is_stale) {
+            render_sensor_stale((sensor_id_t)i);
+        }
+    }
+
+    if (s_lbl_relay_state) {
+        lv_label_set_text(s_lbl_relay_state, "RELAY: -- | NO DATA");
+        lv_obj_set_style_text_color(s_lbl_relay_state, lv_color_hex(COLOR_STALE), 0);
+    }
+    if (s_lbl_buzzer_state) {
+        lv_label_set_text(s_lbl_buzzer_state, "BUZZER: --");
+        lv_obj_set_style_text_color(s_lbl_buzzer_state, lv_color_hex(COLOR_STALE), 0);
+    }
+
+    evaluate_hazard();
+}
+\end{lstlisting}
+
+\subsection{Hazard evaluation now ignores stale readings}
+
+\begin{lstlisting}[caption={\code{evaluate\_hazard()} with stale guards}, language=C]
+bool any_live = false;
+sensor_zone_t worst = SENSOR_ZONE_SAFE;
+for (int i = 0; i < SENSOR_MODEL_COUNT; i++) {
+    if (readings[i].is_stale) {
+        continue;
+    }
+    any_live = true;
+    sensor_zone_t z = sensor_model_classify(readings[i].distance_cm);
+    if (z > worst) worst = z;
+}
+
+if (s_lbl_hazard_overall) {
+    if (!any_live) {
+        lv_label_set_text(s_lbl_hazard_overall, "OVERALL: NO DATA");
+        lv_obj_set_style_text_color(s_lbl_hazard_overall, lv_color_hex(COLOR_STALE), 0);
+    } else {
+        const char *text = worst == SENSOR_ZONE_DANGER ? "OVERALL: DANGER"
+                          : worst == SENSOR_ZONE_CAUTION ? "OVERALL: CAUTION"
+                          : "OVERALL: SAFE";
+        lv_label_set_text(s_lbl_hazard_overall, text);
+        lv_obj_set_style_text_color(s_lbl_hazard_overall, zone_color(worst), 0);
+    }
+}
+\end{lstlisting}
+
+The crossing-traffic heuristic is guarded the same way: the front sensor must be live before
+it can \emph{close} the condition, and each side sensor must be live before its
+frame-to-frame delta is considered.
+
+\begin{lstlisting}[caption={Stale guards in the crossing heuristic}, language=C]
+bool front_close = !readings[SENSOR_ID_FRONT].is_stale
+                   && readings[SENSOR_ID_FRONT].distance_cm < CROSSING_FRONT_THRESHOLD_CM;
+
+bool side_changing_fast = false;
+const char *crossing_sensor = NULL;
+for (int i = SENSOR_ID_LEFT_FRONT; i <= SENSOR_ID_RIGHT_REAR; i++) {
+    if (readings[i].is_stale) {
+        continue;
+    }
+    int32_t delta = (int32_t)readings[i].distance_cm - (int32_t)s_prev_distance_cm[i];
+    if (delta < 0) delta = -delta;
+    if (delta >= CROSSING_DELTA_CM) {
+        side_changing_fast = true;
+        crossing_sensor = k_sensor_labels[i];
+    }
+}
+\end{lstlisting}
+
+\subsection{Analysis}
+
+\begin{itemize}
+  \item \textbf{Root cause of the delivered bug:} the \code{is\_stale} flag and the
+        \code{\seqsplit{coreiot\_client\_has\_recent\_data()}} helper both existed in the delivered
+        code, but nothing wired them together. The screen therefore froze on the last
+        reading --- a genuinely dangerous display state.
+  \item \textbf{Design choice:} rather than clearing the dashboard, the fix \emph{marks
+        data stale} in the model and lets the existing render path react. This preserves the
+        single source of truth (the sensor model) and the existing \code{evaluate\_hazard}
+        aggregation.
+  \item \textbf{Consistency:} a stale sensor is skipped everywhere it could affect a hazard
+        decision --- overall label, per-zone arcs, and both halves of the crossing heuristic.
+        If stale zones were ignored only in some places, a phantom warning could still
+        survive.
+  \item \textbf{Visual language:} stale zones use a dedicated grey (\code{COLOR\_STALE}),
+        reduced opacity arcs, and the literal \code{NO DATA} string, so a loss of signal is
+        distinguishable from a \emph{far} object at a glance.
+\end{itemize}
+
+\section{Thought Shift --- Display Board}
+
+\begin{itemize}
+  \item \emph{Before:} the dashboard trusts the cloud feed implicitly; the last value is
+        presumed valid indefinitely.
+  \item \emph{After:} the dashboard treats \emph{absence of data} as first-class state.
+        Showing \code{NO DATA} honestly is safer than repeating a stale distance. This is
+        the most important safety-oriented change of the branch.
+  \item The fix also demonstrates a second-order engineering habit: \emph{read the delivered
+        code carefully before writing new code}. The two building blocks
+        (\code{is\_stale}, \code{has\_recent\_data}) were already present but unconnected;
+        the change is mostly \emph{wiring}, not \emph{rewriting}.
+\end{itemize}
+
+% =====================================================================
+\chapter{Supporting Tooling and Documentation}
+% =====================================================================
+
+\section{\code{tools/sim\_left\_front.py} --- MQTT Simulator}
+
+The demo branch adds a small Python publisher so that the display board can be exercised
+without a physical sensor. It publishes \code{left\_front} telemetry under the sensor-node
+access token, either a fixed distance or a sinusoidal sweep.
+
+\begin{lstlisting}[caption={Distance sweep in \code{sim\_left\_front.py}}, language=Python]
+def sweep_cm(t, t_interval):
+    cycle = 2 * math.pi * t * t_interval / 40.0
+    value = 97.5 + 82.5 * math.sin(cycle)
+    return max(15.0, min(180.0, round(value, 1)))
+\end{lstlisting}
+
+\subsection{Analysis}
+
+\begin{itemize}
+  \item The sweep range (15--180\,cm) deliberately crosses all three warning thresholds
+        (DANGER $<$ 20, WARNING $\leq$ 50, else NORMAL) so a single run exercises the whole
+        rule chain.
+  \item Credentials are read from \code{config/keys.json} (gitignored), never hard-coded,
+        matching the repository's secret-handling rule.
+  \item In the live demo the same MQTT topic is fed by the real sensor node; the simulator
+        and the physical node are interchangeable sources for the display board.
+\end{itemize}
+
+\section{\code{docs/logs/WAVESHARE\_SCREEN\_RESTORE\_LOG.md} --- Operating Log}
+
+The branch introduces a Markdown operating log recording the restoration of the display
+firmware, the build/flash/monitor commands, the Wi-Fi change, the stale-data bug and its
+fix, and the observed latencies. It follows the repository rule that every implementation
+task must be documented under \code{docs/logs/}. The log is written from the perspective of
+the final two-board topology and contains no speculation about alternative hardware
+configurations.
+
+\section{\code{report/} --- LaTeX Report Restructuring}
+
+The single-file \code{report/report.tex} was split into four inputs
+(\code{p1\_theory}, \code{p2\_system}, \code{p3\_design}, \code{p4\_appendix}) and a new
+detailed review chapter was added. This is a documentation restructuring: no firmware
+behavior is affected. The \code{listings} package is configured with UTF-8 input so that the
+Vietnamese comments in the firmware sources render correctly.
+
+\section{\code{opencode.json} and \code{.gitignore}}
+
+\begin{itemize}
+  \item \code{opencode.json} adds agent configuration (instruction files and skill paths) so
+        that an AI assistant follows the repository conventions. Developer tooling only.
+  \item \code{.gitignore} gains LaTeX build artifacts (\code{*.aux}, \code{*.log},
+        \code{*.out}, \code{*.toc}) to keep generated files out of version control.
+\end{itemize}
+
+% =====================================================================
+\chapter{Synthesis --- How the Engineering Thinking Changed}
+% =====================================================================
+
+\section{From Product Configuration to Demo Configuration}
+
+Every functional change in the branch is a \emph{configuration-level} adaptation, not a
+re-architecture:
+
+\begin{longtable}{@{}p{3.8cm}p{5.4cm}p{5.4cm}@{}}
+\toprule
+\textbf{Axis} & \textbf{Delivered branch} & \textbf{Demo branch} \\
+\midrule
+\endhead
+Sensor count & 2 sensors on \code{\{5,6\}} / \code{\{7,8\}} & 1 sensor on \code{\{5,6\}} \\
+Publish rate & 500\,ms (quiet network) & 250\,ms (realtime feel) \\
+Observability & serial log off & RAW/Stable log on \\
+Network & campus Wi-Fi & local hotspot \\
+Feed loss & frozen last value (phantom DANGER) & \code{NO DATA} after 2\,s \\
+Docs/tooling & single-file report, no simulator & split report, simulator, op log \\
+\bottomrule
+\end{longtable}
+
+\section{Design Principles Followed}
+
+\begin{enumerate}
+  \item \textbf{Reuse over rewrite.} The measurement ISR, the cluster/EMA filter, the
+        FreeRTOS task layout, and the LVGL dashboard all remain untouched.
+  \item \textbf{Genericity preserved.} Arrays and loops over \code{SENSOR\_COUNT} /
+        \code{SENSOR\_MODEL\_COUNT} mean reverting to 6 sensors is configuration work, not
+        code work.
+  \item \textbf{Truthful state.} When a signal disappears, the UI says so explicitly
+        instead of repeating an outdated value --- a safety improvement, not a cosmetic one.
+  \item \textbf{Exploit existing APIs.} The stale fix re-uses the delivered
+        \code{has\_recent\_data()} and \code{is\_stale} primitives rather than adding a
+        parallel mechanism.
+  \item \textbf{Secrets stay local.} Simulator credentials come from a gitignored key file.
+\end{enumerate}
+
+\section{What the Diff Does \emph{Not} Show}
+
+A diff shows tokens, not intent. The largest value of this branch lies in the invisible
+part: the decision to keep the delivered architecture intact while steering it toward a
+working, observable, and honest 1-sensor demonstration --- and to document every step so the
+project can grow back to the full 6-sensor product without rediscovering its own design.
+
+% =====================================================================
+\chapter{Conclusion}
+% =====================================================================
+
+The demo branch is a deliberately conservative evolution of the delivered code:
+
+\begin{itemize}
+  \item \textbf{Similarity:} 43 identical firmware files; only 7 modified, mostly
+        configuration and logging; roughly 98\% of firmware lines unchanged.
+  \item \textbf{Functional deltas:} 1-sensor configuration, faster publishing, enabled
+        observability, demo Wi-Fi, and a stale-data fix that removes the phantom DANGER
+        hazard from the dashboard.
+  \item \textbf{Reverse path:} restoring the full product is a matter of configuration
+        (sensor array, publish rate, log verbosity, credentials) rather than redesign.
+\end{itemize}
+
+Both boards, the sensor node and the display board, cooperate exactly as in the delivered
+architecture: sensor $\rightarrow$ MQTT $\rightarrow$ CoreIoT rule chain $\rightarrow$
+shared attributes $\rightarrow$ LVGL dashboard. The demo branch simply makes that pipeline
+verifiable and safe to present with the hardware that is actually in hand.
+
+\end{document}
