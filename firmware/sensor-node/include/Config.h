@@ -36,8 +36,10 @@ static const size_t SENSOR_COUNT = 6;
 // Tốc độ âm thanh ở khoảng 20°C (cm / microsecond)
 static const float SOUND_SPEED_CM_PER_US = 0.0343f;
 
-// Phạm vi thực tế theo tài liệu JSN-SR04T
-static const float MIN_DISTANCE_CM = 25.0f;
+// Phạm vi thực tế theo tài liệu JSN-SR04T. Hạ ngưỡng dưới từ 25 xuống 15 cm
+// cho demo trên bàn (cảm biến trả echo ổn định ở 20-25 cm nhưng bị loại bởi
+// vùng mù nhà sản xuất; xem docs/logs/…).
+static const float MIN_DISTANCE_CM = 15.0f;
 static const float MAX_DISTANCE_CM = 500.0f;
 
 // 5 m cần khoảng 29.2 ms cho sóng đi và về.
