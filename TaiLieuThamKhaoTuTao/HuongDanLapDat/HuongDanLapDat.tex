@@ -1,0 +1,1283 @@
+% =====================================================================
+% Hướng dẫn Lắp đặt Phần cứng — Hệ thống Cảnh báo Va chạm Xe Tải
+% Nhánh: feature/espnow-waveshare-screen (ESP-NOW, 6 cảm biến)
+% Dựa trên mã nguồn: https://github.com/YdtTran/supersonic-warning-system
+%
+% Tài liệu độc lập: hướng dẫn lắp đặt TỪNG CẶP thiết bị (board mạch điều
+% khiển + đầu dò siêu âm JSN-SR04T) trên 2 breadboard, đấu dây đúng theo
+% cấu hình khai báo trong firmware/sensor-node/include/Config.h.
+%
+% Biên dịch: pdflatex (3 lượt) trong thư mục HuongDanLapDat/
+%   pdflatex HuongDanLapDat.tex
+%   pdflatex HuongDanLapDat.tex
+%   pdflatex HuongDanLapDat.tex
+% =====================================================================
+\documentclass[a4paper,12pt]{report}
+
+% ---------- Tiếng Việt ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T5,T1]{fontenc}
+\usepackage[vietnamese]{babel}
+
+% ---------- Layout ----------
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{pdflscape}
+
+% ---------- Mã nguồn ----------
+\usepackage{listings}
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue!70!black}\bfseries,
+    commentstyle=\color{green!45!black}\itshape,
+    stringstyle=\color{red!60!black},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=6pt,
+    frame=single,
+    rulecolor=\color{gray!40},
+    breaklines=true,
+    columns=fullflexible,
+    tabsize=4,
+    showstringspaces=false,
+    extendedchars=false,
+    inputencoding=utf8,
+    captionpos=b,
+}
+
+% ---------- TikZ (sơ đồ khối / đấu dây) ----------
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,calc}
+
+% ---------- Liên kết ----------
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!50!black,
+    urlcolor=blue!50!black,
+    citecolor=blue!50!black,
+    pdftitle={Huong dan Lap dat - He thong Canh bao Va cham cho Xe Tai},
+    pdfauthor={ACLAB},
+}
+
+% ---------- Header / Footer ----------
+\setlength{\headheight}{18pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\leftmark}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\part}{\Huge\bfseries}{\thepart.}{0.5em}{}
+\titleformat{\chapter}{\Large\bfseries}{Chương \thechapter.}{0.5em}{}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection.}{0.5em}{}
+\titlespacing{\chapter}{0pt}{40pt}{20pt}
+
+% ---------- Mục lục ----------
+\titlecontents{chapter}
+  [0pt]
+  {\addvspace{0.9em}\bfseries}
+  {Chương~\thecontentslabel\enspace}
+  {}
+  {\hfill\contentspage}
+\titlecontents{section}
+  [7.0em]
+  {\addvspace{2pt}}
+  {\contentslabel{3em}}
+  {\hspace*{3em}}
+  {\titlerule*[0.55pc]{.}\contentspage}
+\titlecontents{subsection}
+  [10.2em]
+  {}
+  {\contentslabel{3.5em}}
+  {\hspace*{3.5em}}
+  {\titlerule*[0.55pc]{.}\contentspage}
+
+% ---------- Tiện ích ----------
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\pin}[1]{\textsc{\code{#1}}}
+% Màu dây chuẩn dùng chung trong toàn tài liệu
+\newcommand{\wireVCC}{red!75!black}
+\newcommand{\wireGND}{black}
+\newcommand{\wireTrig}{blue!70!black}
+\newcommand{\wireEcho}{teal!70!black}
+
+% ---------- Tiêu đề ----------
+\title{\textbf{Hướng dẫn Lắp đặt Phần cứng — Hệ thống Cảnh báo Va chạm Xe Tải}\\[8pt]
+\large 6 cặp cảm biến siêu âm JSN-SR04T, 2 breadboard, board ESP32-S3 (Yolo:Uno), còi buzzer và màn hình Waveshare 7 inch\\[4pt]
+\normalsize Lắp đặt từng cặp thiết bị — đấu dây đúng theo \code{Config.h} của nhánh \code{feature/espnow-waveshare-screen}}
+\author{ACLAB}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\noindent
+Tài liệu này hướng dẫn \textbf{lắp đặt phần cứng} từng bước cho hệ thống cảnh báo va chạm xe tải: \textbf{6 cặp thiết bị JSN-SR04T} (mỗi cặp gồm \textbf{board mạch điều khiển} + \textbf{đầu dò siêu âm tách rời}) được đấu dây qua \textbf{2 breadboard} về board vi điều khiển \textbf{Yolo:Uno (ESP32-S3)}, cùng \textbf{còi buzzer} cảnh báo cục bộ và \textbf{màn hình Waveshare ESP32-S3 Touch LCD 7 inch} hiển thị. Toàn bộ bảng chân GPIO trong tài liệu được lấy \textbf{trực tiếp từ cấu hình thật} trong \code{firmware/sensor-node/include/Config.h} của nhánh \code{feature/espnow-waveshare-screen}.
+
+\vspace{6pt}
+\noindent Tài liệu được viết cho người mới bắt đầu lắp mạch: mỗi cặp thiết bị có một mục riêng, đi kèm \textbf{sơ đồ đấu dây} (vẽ bằng TikZ), \textbf{bảng màu dây} và \textbf{các lưu ý} để tránh những lỗi đã gặp thực tế (chân GPIO 47/48 bị PSRAM chiếm dụng, vùng mù cảm biến, chạm nguồn...).
+
+\vspace{6pt}
+\noindent\textbf{Mã nguồn:} \url{https://github.com/YdtTran/supersonic-warning-system}\\*
+\normalsize Nhánh tài liệu tham khảo: \code{feature/espnow-waveshare-screen}
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+% =====================================================================
+\part{GIỚI THIỆU \& CHUẨN BỊ}
+% =====================================================================
+
+% =====================================================================
+\chapter{Giới thiệu tài liệu}
+% =====================================================================
+
+\section{Mục đích}
+
+Tài liệu này giúp bạn \textbf{lắp ráp hoàn chỉnh phần cứng} của hệ thống cảnh báo va chạm xe tải từ con số 0, và đảm bảo phần cứng đấu nối \textbf{khớp 100\% với cấu hình phần mềm} đã khai báo trong firmware. Sau khi hoàn thành, bạn sẽ có:
+
+\begin{itemize}[nosep]
+    \item \textbf{6 cặp cảm biến JSN-SR04T} lắp bao quanh xe (trước, sau, 4 góc), mỗi cặp đấu dây qua breadboard về đúng 2 chân GPIO đã cấu hình.
+    \item \textbf{1 còi buzzer} kêu cục bộ khi có vật cản gần.
+    \item \textbf{2 board ESP32-S3} giao tiếp với nhau qua \textbf{ESP-NOW} (không cần Wi-Fi/Internet): board Yolo:Uno đo khoảng cách, board Waveshare hiển thị cảnh báo.
+\end{itemize}
+
+\section{Đối tượng}
+
+Tài liệu dành cho sinh viên/kỹ thuật viên lắp mạch cho dự án này. Bạn \textbf{không cần kinh nghiệm lắp mạch trước đó}, nhưng nên đọc hết Phần I (chuẩn bị) trước khi cắm dây, và làm \textbf{theo đúng thứ tự} các bước trong Phần III.
+
+\section{Cách sử dụng tài liệu}
+
+\begin{enumerate}[nosep]
+    \item \textbf{Phần I} — Đọc để nắm tổng quan hệ thống và chuẩn bị đủ linh kiện, dụng cụ.
+    \item \textbf{Phần II} — Tra cứu sơ đồ chân board và bảng GPIO cấu hình (đây là "bản vẽ" bạn sẽ đấu theo).
+    \item \textbf{Phần III} — \textbf{Phần lắp đặt chính}: làm từng cặp thiết bị một cách tuần tự.
+    \item \textbf{Phần IV} — Kết nối 2 board, cấp nguồn, kiểm tra hệ thống chạy.
+    \item \textbf{Phần V} — Bảng tra cứu nhanh và xử lý sự cố khi gặp vấn đề.
+\end{enumerate}
+
+\textbf{Quy ước màu dây} dùng xuyên suốt tài liệu (nên mua dây jumper đủ các màu này):
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Màu dây} & \textbf{Chức năng} & \textbf{Nối đến} \\
+        \midrule
+        \textcolor{\wireVCC}{\textbf{Đỏ}} & \code{VCC} & Nguồn 5V \\
+        \textcolor{\wireGND}{\textbf{Đen}} & \code{GND} & Đất (mass) \\
+        \textcolor{\wireTrig}{\textbf{Xanh dương}} & \code{Trig} & Chân Trig của cảm biến \\
+        \textcolor{\wireEcho}{\textbf{Xanh lá (teal)}} & \code{Echo} & Chân Echo của cảm biến \\
+        \bottomrule
+    \end{tabular}
+    \caption{Quy ước màu dây chuẩn dùng trong toàn bộ tài liệu.}
+    \label{tab:wire-colors}
+\end{table}
+
+% =====================================================================
+\chapter{Tổng quan hệ thống}
+% =====================================================================
+
+\section{Kiến trúc hoạt động}
+
+Hệ thống gồm \textbf{hai board ESP32-S3} làm hai vai trò khác nhau, giao tiếp trực tiếp với nhau qua giao thức \textbf{ESP-NOW} (liên kết Wi-Fi cục bộ giữa 2 board, không qua Access Point/router/Internet):
+
+\begin{verbatim}
+ 6 cặp JSN-SR04T (cảm biến)      Buzzer (còi cục bộ)
+        | Trig/Echo GPIO                   | GPIO11
+        v                                 v
+ +---------------------------------------------+
+ |  Board Yolo:Uno (ESP32-S3)  -- "sensor-node"|
+ |  Đo khoảng cách + lọc nhiễu + kêu còi       |
+ +---------------------+-----------------------+
+                       | ESP-NOW trực tiếp (channel 1, mỗi 500ms)
+                       v
+ +---------------------------------------------+
+ |  Board Waveshare 7" (ESP32-S3) -- "screen"  |
+ |  Nhận dữ liệu, tự đánh giá hazard, hiển thị |
+ +---------------------------------------------+
+\end{verbatim}
+
+\begin{itemize}[nosep]
+    \item \textbf{sensor-node} (board Yolo:Uno): trigger từng cảm biến, đo xung Echo, lọc nhiễu bằng thuật toán Cluster + EMA, kêu còi cục bộ, gửi dữ liệu qua ESP-NOW.
+    \item \textbf{waveshare-screen} (board Waveshare 7 inch): nhận dữ liệu qua ESP-NOW, tự đánh giá mức nguy hiểm (SAFE/CAUTION/DANGER) và hiển thị dashboard 6 vùng quanh xe.
+    \item Hai board \textbf{không nối dây với nhau} — chỉ liên lạc qua sóng Wi-Fi (ESP-NOW).
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.90\textwidth]{images/architecture.png}
+    \caption{Kiến trúc ý tưởng hệ thống 6 cảm biến bao quanh xe tải (nguồn: báo cáo kỹ thuật dự án).}
+    \label{fig:architecture}
+\end{figure}
+
+\section{Bố trí 6 cặp cảm biến trên xe}
+
+Theo mô hình "No-Zone" (vùng mù) tiêu chuẩn của xe tải, 6 cặp cảm biến được bố trí như sau:
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}cXll@{}}
+        \toprule
+        \textbf{Vị trí} & \textbf{Tên} & \textbf{Trig} & \textbf{Echo} \\
+        \midrule
+        Trước (giữa lưới tản nhiệt) & \code{FRONT} & GPIO5 (D2) & GPIO6 (D3) \\
+        Trái, nửa trước & \code{LR} & GPIO7 (D4) & GPIO8 (D5) \\
+        Phải, nửa trước & \code{RF} & GPIO9 (D6) & GPIO10 (D7) \\
+        Trái, nửa sau & \code{L REAR} & GPIO17 (D8) & GPIO18 (D9) \\
+        Phải, nửa sau & \code{R REAR} & GPIO21 (D10) & GPIO38 (D11) \\
+        Sau (giữa đuôi xe) & \code{REAR} & GPIO3 (A2) & GPIO4 (A3) \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bố trí 6 cặp cảm biến JSN-SR04T quanh xe — đúng theo \code{SENSOR\_PINS[]} trong \code{Config.h}.}
+    \label{tab:sensor-layout}
+\end{table}
+
+\textbf{Bố trí 2 breadboard:} để dây ngắn và gọn, chia 6 cặp cảm biến thành 2 nhóm theo vị trí vật lý:
+
+\begin{itemize}[nosep]
+    \item \textbf{Breadboard 1 — Nhóm trước xe}: FRONT, LR, RF.
+    \item \textbf{Breadboard 2 — Nhóm sau xe}: L REAR, R REAR, REAR.
+\end{itemize}
+
+\section{Luồng dữ liệu}
+
+Mỗi 500\,ms, board Yolo:Uno đóng gói 6 khoảng cách thành gói nhị phân 30 byte và gửi qua ESP-NOW; board Waveshare nhận và cập nhật màn hình. Buzzer được điều khiển \textbf{trực tiếp trên board Yolo:Uno} theo khoảng cách gần nhất trong 6 cảm biến — không phụ thuộc đường truyền để luôn phản hồi tức thì.
+
+% =====================================================================
+\chapter{Danh mục linh kiện (BOM)}
+% =====================================================================
+
+\section{Linh kiện chính}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXX@{}}
+        \toprule
+        \textbf{Số lượng} & \textbf{Linh kiện} & \textbf{Mã/Thông số} & \textbf{Vai trò} \\
+        \midrule
+        1 & Board Yolo:Uno (ESP32-S3-WROOM-1) & Dual-core 240MHz, Wi-Fi/BLE, 8MB flash & \code{sensor-node}: đo cảm biến, kêu còi \\
+        1 & Board Waveshare ESP32-S3 Touch LCD 7" & RGB 800$\times$480, 8MB PSRAM & Hiển thị dashboard \\
+        6 & Cặp cảm biến JSN-SR04T V3 & Siêu âm chống nước (IP66), 4 chân & Đo khoảng cách (board mạch + đầu dò) \\
+        1 & Buzzer chủ động (active) & 3.3--5V, kêu ở mức HIGH & Còi cảnh báo cục bộ \\
+        \bottomrule
+    \end{tabularx}
+    \caption{BOM linh kiện chính.}
+    \label{tab:bom-main}
+\end{table}
+
+\section{Linh kiện thêm: 2 breadboard và dây nối}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}llX@{}}
+        \toprule
+        \textbf{Số lượng} & \textbf{Linh kiện} & \textbf{Ghi chú} \\
+        \midrule
+        2 & Breadboard (830 điểm cắm) & 1 cho nhóm trước, 1 cho nhóm sau \\
+        2 & Cáp nguồn từ board $\rightarrow$ breadboard & Dây đỏ (5V) + dây đen (GND) \\
+        24 & Dây jumper đực-đực, nhiều màu & 6 cặp $\times$ 4 dây (VCC, GND, Trig, Echo) \\
+        3 & Dây jumper cho buzzer & VCC, GND, tín hiệu \\
+        1 & Dây \textbf{5V} từ chân 5V/VBUS board & Nuôi breadboard (hoặc nguồn ngoài 5V) \\
+        \bottomrule
+    \end{tabularx}
+    \caption{BOM linh kiện thêm: 2 breadboard, dây jumper và cáp nguồn.}
+    \label{tab:bom-breadboard}
+\end{table}
+
+\textbf{Chú thích chi tiết:}
+\begin{itemize}[nosep]
+    \item \textbf{Breadboard} (còn gọi là "bảng cắm mạch") dùng để phân phối nguồn 5V/GND và trung chuyển tín hiệu Trig/Echo mà không cần hàn. Mỗi breadboard có \textbf{2 thanh nguồn dọc} (cấp điện cho các hàng) và \textbf{các hàng lỗ 5 điểm} ở giữa (mỗi hàng 5 lỗ nối liền với nhau).
+    \item \textbf{JSN-SR04T}: mỗi "cặp" gồm \textbf{board mạch điều khiển} (4 chân VCC, GND, Trig, Echo) và \textbf{đầu dò siêu âm tròn} nối với board mạch bằng dây. Đầu dò là bộ phận gắn ra ngoài xe; board mạch có thể đặt gần breadboard.
+    \item Tổng số dây cần chuẩn bị $\approx$ \textbf{27--30 dây jumper đực-đực} (tính cả buzzer).
+\end{itemize}
+
+% =====================================================================
+\chapter{Dụng cụ \& An toàn điện}
+% =====================================================================
+
+\section{Dụng cụ cần thiết}
+
+\begin{itemize}[nosep]
+    \item \textbf{Đồng hồ vạn năng (multimeter)} — dùng để đo chắc chắn nguồn 5V trước khi cắm cảm biến.
+    \item Cáp USB-C để nạp firmware và cấp nguồn cho 2 board.
+    \item Kìm nhỏ / nhíp để gắp dây jumper.
+    \item Thước dây (để đặt các đầu dò cách đều và kiểm tra khoảng cách thật khi test).
+\end{itemize}
+
+\section{Quy tắc an toàn}
+
+\begin{enumerate}[nosep]
+    \item \textbf{Tắt nguồn trước khi cắm/rút dây}: luôn ngắt USB khỏi board khi thao tác trên breadboard.
+    \item \textbf{Kiểm tra nguồn trước}: JSN-SR04T chạy ở \textbf{5V}; đấu nhầm 5V vào chân Trig/Echo hoặc cấp ngược cực sẽ hỏng board mạch cảm biến.
+    \item \textbf{Không chạm đỏ-đen ngược cực}: dây đỏ 5V và dây đen GND trên cùng breadboard phải đúng 2 thanh riêng biệt.
+    \item \textbf{Không cắm dây khi board đang kêu còi} — đó là lúc còi đang phát, hệ thống vẫn hoạt động.
+    \item Lắp \textbf{đầu dò ngoài xe} cần đảm bảo không bị bắn nước trực tiếp vào chân kết nối board mạch (board mạch để trong cabin/khoang kín).
+\end{enumerate}
+
+\newpage
+
+% =====================================================================
+\part{TÌM HIỂU TRƯỚC KHI LẮP}
+% =====================================================================
+
+% =====================================================================
+\chapter{Board Yolo:Uno và sơ đồ chân}
+% =====================================================================
+
+\textbf{Yolo:Uno} là board phát triển dựa trên module \textbf{ESP32-S3-WROOM-1} (2 lõi Xtensa LX7, 240\,MHz, Wi-Fi/BLE, 8\,MB flash). Đây là board \textbf{sensor-node} — nơi đấu toàn bộ cảm biến và còi.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{images/yolo_uno_pinout.png}
+    \caption{Sơ đồ chân (pinout) board Yolo:Uno (ESP32-S3) — nguồn: báo cáo kỹ thuật dự án.}
+    \label{fig:yolo-pinout}
+\end{figure}
+
+\section{Những chân quan trọng dùng để lắp đặt}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXX@{}}
+        \toprule
+        \textbf{Chân} & \textbf{Chức năng} & \textbf{Ghi chú} \\
+        \midrule
+        5V / VBUS & Nguồn 5V ra & Lấy nguồn nuôi 2 breadboard \\
+        GND & Đất & Điểm GND chung cho mọi thiết bị \\
+        3V3 & Nguồn 3.3V & (Dự phòng, \textbf{không} nuôi JSN-SR04T) \\
+        GPIO 5--10, 17, 18, 21, 38 & GPIO đa năng & Nhãn trên bo: \code{D2}--\code{D11} — Trig/Echo (Chương 6) \\
+        GPIO 3, 4 & GPIO đa năng & Nhãn trên bo: \code{A2}, \code{A3} — REAR Trig/Echo \\
+        GPIO 11 & GPIO (buzzer) & Nhãn trên bo: \code{A4} (SDA) — \code{BUZZER\_PIN} \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Các chân quan trọng trên board Yolo:Uno khi lắp đặt.}
+    \label{tab:yolo-important}
+\end{table}
+
+\section{Quy ước nhãn chân trên bo: D/A $\leftrightarrow$ GPIO}
+
+\textbf{Yolo:Uno không in số GPIO trên header} — các chân được in nhãn theo quy ước Arduino Uno: \code{D0}--\code{D13} (hàng digital) và \code{A0}--\code{A7} (hàng analog). Mỗi nhãn tương ứng với một số GPIO của ESP32-S3. Trong tài liệu này, khi nói \code{GPIO5}, trên bo bạn tìm chân in nhãn \code{D2}; khi nói \code{GPIO38}, trên bo đó là chân \code{D11}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{minipage}[t]{0.49\textwidth}
+        \centering
+        \begin{tabularx}{\textwidth}{@{}llX@{}}
+            \toprule
+            \textbf{Nhãn} & \textbf{GPIO} & \textbf{Dùng trong dự án} \\
+            \midrule
+            \code{D0} & GPIO44 & (RX) \\
+            \code{D1} & GPIO43 & (TX) \\
+            \code{D2} & GPIO5 & \textbf{FRONT} -- Trig \\
+            \code{D3} & GPIO6 & \textbf{FRONT} -- Echo \\
+            \code{D4} & GPIO7 & \textbf{LR} -- Trig \\
+            \code{D5} & GPIO8 & \textbf{LR} -- Echo \\
+            \code{D6} & GPIO9 & \textbf{RF} -- Trig \\
+            \code{D7} & GPIO10 & \textbf{RF} -- Echo \\
+            \code{D8} & GPIO17 & \textbf{L REAR} -- Trig \\
+            \code{D9} & GPIO18 & \textbf{L REAR} -- Echo \\
+            \code{D10} & GPIO21 & \textbf{R REAR} -- Trig \\
+            \code{D11} & GPIO38 & \textbf{R REAR} -- Echo \\
+            \code{D12} & GPIO47 & \emph{PSRAM -- không dùng} \\
+            \code{D13} & GPIO48 & \emph{PSRAM -- không dùng} \\
+            \bottomrule
+        \end{tabularx}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.49\textwidth}
+        \centering
+        \begin{tabularx}{\textwidth}{@{}llX@{}}
+            \toprule
+            \textbf{Nhãn} & \textbf{GPIO} & \textbf{Dùng trong dự án} \\
+            \midrule
+            \code{A0} & GPIO1 & \\
+            \code{A1} & GPIO2 & \\
+            \code{A2} & GPIO3 & \textbf{REAR} -- Trig \\
+            \code{A3} & GPIO4 & \textbf{REAR} -- Echo \\
+            \code{A4} & GPIO11 & \textbf{Buzzer} (\code{SIG}) \\
+            \code{A5} & GPIO12 & (SCL) \\
+            \code{A6} & GPIO13 & \\
+            \code{A7} & GPIO14 & \\
+            \bottomrule
+        \end{tabularx}
+    \end{minipage}
+    \caption{Quy đổi nhãn chân trên board Yolo:Uno sang số GPIO (nguồn: \code{pins\_arduino.h} của board OhStem).}
+    \label{tab:yolo-da-mapping}
+\end{table}
+
+\textbf{Lưu ý quan trọng về GPIO 47/48:} chip ESP32-S3 trên board này có \textbf{PSRAM nhúng (embedded PSRAM 8\,MB)}. Hai chân \textbf{GPIO 47} và \textbf{GPIO 48} bị chip dùng nội bộ làm xung clock vi sai cho PSRAM, nên \textbf{không hoạt động được như GPIO thường} — cảm biến đấu vào 47/48 sẽ luôn bị lỗi Echo timeout dù vẫn nháy đèn. Cấu hình hiện tại đã \textbf{tránh hoàn toàn} 2 chân này (xem Chương 6).
+
+% =====================================================================
+\chapter{Cấu hình GPIO theo \code{Config.h}}
+% =====================================================================
+
+\section{Mã nguồn cấu hình thật}
+
+Toàn bộ việc đấu dây trong tài liệu này tuân theo đúng khai báo trong file \code{Config.h} (thư mục \code{firmware/sensor-node/include/}) của nhánh hiện tại:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Mảng \code{SENSOR\_PINS[]} và \code{BUZZER\_PIN} trong \code{Config.h}.}, label={lst:cfg-pins}]
+struct SensorPinConfig {
+    uint8_t trigPin;
+    uint8_t echoPin;
+};
+
+static const SensorPinConfig SENSOR_PINS[] = {
+    {5, 6},   // Cam bien FRONT
+    {7, 8},   // Cam bien LR
+    {9, 10},  // Cam bien RF
+    {17, 18}, // L REAR
+    {21, 38}, // R REAR
+    {3, 4}    // REAR - KHONG dung 47/48: chip nay co Embedded PSRAM 8MB
+};
+static const size_t SENSOR_COUNT = 6;
+static const uint8_t BUZZER_PIN = 11;   // Coi canh bao
+\end{lstlisting}
+
+\section{Bảng đấu dây tổng hợp}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabularx}{\textwidth}{@{}clllX@{}}
+        \toprule
+        \textbf{Breadboard} & \textbf{Cặp} & \textbf{Vị trí trên xe} & \textbf{Trig (GPIO / nhãn)} & \textbf{Echo (GPIO / nhãn)} \\
+        \midrule
+        \multirow{3}{*}{Breadboard 1 (trước)} & \code{FRONT} & Trước giữa & 5 (D2) & 6 (D3) \\
+        & \code{LR} & Trái, nửa trước & 7 (D4) & 8 (D5) \\
+        & \code{RF} & Phải, nửa trước & 9 (D6) & 10 (D7) \\
+        \midrule
+        \multirow{3}{*}{Breadboard 2 (sau)} & \code{L REAR} & Trái, nửa sau & 17 (D8) & 18 (D9) \\
+        & \code{R REAR} & Phải, nửa sau & 21 (D10) & 38 (D11) \\
+        & \code{REAR} & Sau giữa & 3 (A2) & 4 (A3) \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây tổng hợp 6 cặp cảm biến — nguồn: \code{Config.h}. Số trong ngoặc (D2, D3, \dots) là \textbf{nhãn in trên board Yolo:Uno} — xem bảng quy đổi ở Chương 5.}
+    \label{tab:gpio-total}
+\end{table}
+
+\section{Cấu hình liên quan đến lắp đặt}
+
+\begin{itemize}[nosep]
+    \item \textbf{Vùng mù}: \code{MIN\_DISTANCE\_CM = 25} — khoảng cách dưới 25\,cm bị loại bỏ (cảm biến không đo chính xác trong vùng mù).
+    \item \textbf{Tầm đo}: \code{MAX\_DISTANCE\_CM = 500} — tối đa 5\,m.
+    \item \textbf{ESP-NOW}: channel cố định \textbf{1}, tần suất gửi \code{ESPNOW\_SEND\_INTERVAL\_MS = 500} (2\,Hz). Địa chỉ MAC đích (board Waveshare): \code{64:e8:33:7c:3f:e0} (xem Chương 13).
+    \item \textbf{Buzzer}: ngưỡng \code{WARNING} = 50\,cm (kêu 1 lần/3\,giây), \code{DANGER} = 20\,cm (kêu 1 lần/1\,giây), mỗi tiếng kêu 120\,ms.
+\end{itemize}
+
+% =====================================================================
+\chapter{Cấu tạo cặp thiết bị JSN-SR04T}
+% =====================================================================
+
+\textbf{JSN-SR04T} là cảm biến \textbf{siêu âm chống nước} (IP66). Mỗi bộ cảm biến thực chất là một \textbf{cặp gồm 2 thiết bị}:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Board mạch điều khiển} — bảng mạch nhỏ có \textbf{4 chân} VCC, GND, Trig, Echo và điện trở jumper \code{R27} chọn chế độ.
+    \item \textbf{Đầu dò siêu âm} — đầu tròn (phát/thu sóng), nối với board mạch bằng dây, \textbf{gắn tách rời} ra vị trí đo. Nhờ tách rời nên cảm biến chống nước và lắp được ngoài xe.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.60\textwidth]{images/sr04t.png}
+    \caption{Board mạch JSN-SR04T — điện trở \code{R27} (khoanh hồng) là jumper chọn chế độ hoạt động (nguồn: báo cáo kỹ thuật dự án).}
+    \label{fig:sr04t}
+\end{figure}
+
+\section{Bảng chân của board mạch}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Chân} & \textbf{Màu dây khuyến nghị} & \textbf{Nối đến} \\
+        \midrule
+        \code{VCC} & Đỏ & Thanh 5V trên breadboard \\
+        \code{GND} & Đen & Thanh GND trên breadboard \\
+        \code{Trig} & Xanh dương & GPIO Trig (qua breadboard) \\
+        \code{Echo} & Xanh lá (teal) & GPIO Echo (qua breadboard) \\
+        \bottomrule
+    \end{tabular}
+    \caption{Bảng chân của board mạch JSN-SR04T.}
+    \label{tab:sr04t-pins}
+\end{table}
+
+\section{Chế độ hoạt động — jumper R27}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabularx}{\textwidth}{@{}p{3.0cm}p{5.6cm}X@{}}
+        \toprule
+        \textbf{Mode} & \textbf{Cách hoạt động} & \textbf{Dự án này} \\
+        \midrule
+        \textbf{Mode 0} (mặc định) & MCU phát Trig, đọc Echo qua GPIO & \textbf{Dùng chính} \\
+        Mode 1 (UART tự động) & Cảm biến tự đo, trả khung 4 byte qua UART & Không dùng \\
+        Mode 3 (UART bán tự động) & MCU phát lệnh qua UART & Không dùng \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Các chế độ hoạt động của JSN-SR04T (chọn bằng jumper \code{R27}).}
+    \label{tab:sr04t-modes}
+\end{table}
+
+\textbf{Mặc định cảm biến ở Mode 0} — không cần chỉnh gì. Nếu cảm biến bạn mua được bán với jumper R27 hàn ở chế độ khác (thường để UART), hãy kiểm tra lại: dự án này \textbf{không dùng UART}, mà đọc trực tiếp xung Echo trên chân GPIO. \textbf{Dấu hiệu sai Mode:} chân Trig không có tác dụng, hoặc Echo luôn ở mức 0/không trả xung.
+
+\section{Thông số kỹ thuật liên quan lắp đặt}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabularx}{\textwidth}{@{}lX@{}}
+        \toprule
+        \textbf{Thông số} & \textbf{Giá trị} \\
+        \midrule
+        Điện áp & \textbf{5V} \\
+        Tầm đo hiệu dụng & 20--600\,cm (firmware giới hạn 25--500\,cm) \\
+        Góc mở chùm tia (FOV) & $\sim$75° \\
+        Vùng mù & $<$ 20--25\,cm \\
+        Chống nước & Đầu dò IP66 \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Thông số kỹ thuật JSN-SR04T V3.}
+    \label{tab:sr04t-spec}
+\end{table}
+
+\textbf{Lưu ý khi lắp đầu dò:}
+\begin{itemize}[nosep]
+    \item Đầu dò phải \textbf{trực diện} vùng cần đo (hướng chùm tia vuông góc với mặt vật cản), bề mặt phẳng, không có vật che chắn phía trước.
+    \item Góc mở $\sim$75°: 2 cảm biến đặt gần nhau cùng hướng có thể gây \textbf{nhiễu âm học} lẫn nhau. Firmware đã trigger \textbf{tuần tự từng cảm biến} để giảm nhiễu, nhưng khi lắp nên giữ khoảng cách giữa các đầu dò tối thiểu vài cm.
+    \item Dây nối đầu dò nên đi xa nguồn nhiễu (dây cao áp, đèn xe...).
+\end{itemize}
+
+\newpage
+
+% =====================================================================
+\part{LẮP ĐẶT BREADBOARD}
+% =====================================================================
+
+% =====================================================================
+% Sơ đồ đấu dây chuẩn dùng chung cho từng cặp JSN-SR04T
+% #1 = tên cặp (vd FRONT), #2 = số breadboard, #3 = GPIO Trig, #4 = GPIO Echo
+% =====================================================================
+\newcommand{\wireDiagram}[4]{%
+\begin{tikzpicture}[
+    mc/.style={draw, rectangle, rounded corners=5pt, minimum width=3.4cm,
+               minimum height=3.2cm, align=center, font=\scriptsize\bfseries,
+               fill=blue!5, draw=blue!50!black, very thick},
+    bb/.style={draw, rectangle, rounded corners=3pt, minimum width=3.2cm,
+               minimum height=3.2cm, align=center, font=\scriptsize,
+               fill=green!6, draw=green!50!black, thick},
+    sen/.style={draw, rectangle, rounded corners=3pt, minimum width=3.2cm,
+                minimum height=3.2cm, align=center, font=\scriptsize,
+                fill=orange!8, draw=orange!60!black, thick},
+    probe/.style={draw, circle, minimum size=1.5cm, align=center, font=\scriptsize,
+                  fill=orange!20, draw=orange!60!black, thick},
+    arr/.style={-{Stealth[length=2.2mm]}, very thick},
+    wlabel/.style={font=\tiny, fill=white, inner sep=1pt}
+]
+    \node[mc] (mcu) at (0,0) {Yolo:Uno\\ ESP32-S3\\ \normalfont Trig = GPIO#3\\ Echo = GPIO#4};
+    \node[bb] (bb) at (4.6,0) {Breadboard #2\\ \normalfont 5V / GND rail\\ hàng tín hiệu Trig-Echo};
+    \node[sen] (sen) at (9.2,0) {JSN-SR04T #1\\ (board mạch)\\ \normalfont VCC GND\\ Trig Echo};
+    \node[probe] (probe) at (12.2,0) {Đầu dò\\ siêu âm};
+
+    % --- Nhánh 1: board Yolo:Uno <-> breadboard ---
+    \draw[arr, \wireVCC] ($(mcu.east)+(0,0.9)$) -- node[wlabel,above] {5V} ($(bb.west)+(0,0.9)$);
+    \draw[arr, \wireGND] ($(mcu.east)+(0,0.3)$) -- node[wlabel,above] {GND} ($(bb.west)+(0,0.3)$);
+    \draw[arr, \wireTrig] ($(mcu.east)+(0,-0.3)$) -- node[wlabel,above] {Trig} ($(bb.west)+(0,-0.3)$);
+    \draw[arr, \wireEcho] ($(mcu.east)+(0,-0.9)$) -- node[wlabel,above] {Echo} ($(bb.west)+(0,-0.9)$);
+
+    % --- Nhánh 2: breadboard <-> board mạch JSN-SR04T ---
+    \draw[arr, \wireVCC] ($(bb.east)+(0,0.9)$) -- node[wlabel,above] {VCC} ($(sen.west)+(0,0.9)$);
+    \draw[arr, \wireGND] ($(bb.east)+(0,0.3)$) -- node[wlabel,above] {GND} ($(sen.west)+(0,0.3)$);
+    \draw[arr, \wireTrig] ($(bb.east)+(0,-0.3)$) -- node[wlabel,above] {Trig} ($(sen.west)+(0,-0.3)$);
+    \draw[arr, \wireEcho] ($(bb.east)+(0,-0.9)$) -- node[wlabel,above] {Echo} ($(sen.west)+(0,-0.9)$);
+
+    % --- Đầu dò nối với board mạch ---
+    \draw[arr, gray] (sen.east) -- node[wlabel,above] {dây nối có sẵn} (probe.west);
+\end{tikzpicture}%
+}
+
+% =====================================================================
+\chapter{Chuẩn bị 2 breadboard}
+% =====================================================================
+
+\section{Breadboard là gì?}
+
+Breadboard là tấm nhựa có các lỗ cắm được nối điện với nhau bên trong, dùng để \textbf{lắp mạch không cần hàn}. Trên breadboard 830 điểm cắm có:
+
+\begin{itemize}[nosep]
+    \item \textbf{2 cột thanh nguồn} ở 2 bên (mỗi bên 2 thanh: thanh \textbf{dương} và thanh \textbf{âm}), ký hiệu thường ghi \code{+} và \code{-}. Toàn bộ lỗ trong cùng một thanh \textbf{nối liền với nhau} — dùng để phân phối 5V và GND cho nhiều thiết bị.
+    \item \textbf{Vùng hàng ngang ở giữa}, chia thành 2 nửa. Mỗi hàng 5 lỗ (bên trái rãnh giữa) hoặc 5 lỗ (bên phải rãnh giữa) \textbf{nối liền với nhau} — dùng để nối chân tín hiệu.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        hole/.style={draw, circle, inner sep=0pt, minimum size=0.14cm, fill=black!10}
+    ]
+        % Vẽ breadboard 830 điểm dạng giản lược: 2 cột nguồn + hàng giữa
+        \draw[rounded corners=3pt, thick, fill=green!6, draw=green!50!black] (0,0) rectangle (13,4.2);
+        % Thanh nguồn trái
+        \draw[rounded corners=2pt, fill=red!8, draw=red!60!black] (0.4,0.3) rectangle (1.2,3.9);
+        \draw[rounded corners=2pt, fill=black!6, draw=gray] (1.4,0.3) rectangle (2.2,3.9);
+        % Thanh nguồn phải
+        \draw[rounded corners=2pt, fill=red!8, draw=red!60!black] (10.8,0.3) rectangle (11.6,3.9);
+        \draw[rounded corners=2pt, fill=black!6, draw=gray] (11.8,0.3) rectangle (12.6,3.9);
+        % Rãnh giữa
+        \draw[dashed, gray] (7.0,0.3) -- (7.0,3.9);
+        % Hàng ngang minh hoạ
+        \foreach \x in {2.6,3.0,3.4,3.8,4.2,4.6,5.0,5.4,5.8,6.2,7.6,8.0,8.4,8.8,9.2,9.6,10.0,10.4}
+            \node[hole] at (\x,3.3) {};
+        % Chú thích
+        \node[font=\scriptsize, align=center, text=red!70!black] at (0.8,2.1) {Thanh\\ dương\\ (+)};
+        \node[font=\scriptsize, align=center] at (1.8,2.1) {Thanh\\ âm\\ (-)};
+        \node[font=\scriptsize, align=center] at (6.0,1.2) {Hàng ngang:\\ mỗi hàng 5 lỗ\\ nối liền nhau};
+        \node[font=\scriptsize, align=center] at (10.2,1.2) {Hàng ngang:\\ (nửa phải)};
+        \node[font=\scriptsize, align=center, text=red!70!black] at (11.2,2.1) {Thanh\\ dương\\ (+)};
+        \node[font=\scriptsize, align=center] at (12.2,2.1) {Thanh\\ âm\\ (-)};
+        \node[font=\scriptsize, align=center] at (6.5,4.0) {Breadboard (minh hoạ giản lược)};
+    \end{tikzpicture}
+    \caption{Cấu tạo breadboard: 2 cột thanh nguồn (dương/âm) + hàng ngang 5 lỗ.}
+    \label{fig:breadboard-structure}
+\end{figure}
+
+\section{Chuẩn bị hai breadboard}
+
+\begin{enumerate}[nosep]
+    \item \textbf{Breadboard 1 — Nhóm trước xe}: dùng cho các cặp \code{FRONT}, \code{LR}, \code{RF}. Nên đặt gần vị trí đầu xe.
+    \item \textbf{Breadboard 2 — Nhóm sau xe}: dùng cho các cặp \code{L REAR}, \code{R REAR}, \code{REAR}. Nên đặt gần vị trí đuôi xe.
+    \item Trên \textbf{mỗi} breadboard, đặt sẵn 1 đầu dây đỏ và 1 đầu dây đen ở \textbf{thanh dương (+)} và \textbf{thanh âm (-)} để đấu nguồn từ board (xem Chương 9).
+\end{enumerate}
+
+\textbf{Nguyên tắc dùng thanh nguồn:} chân \code{VCC} của mọi cảm biến cắm vào thanh dương (+) của breadboard; chân \code{GND} cắm vào thanh âm (-). Nhờ vậy chỉ cần 1 cặp dây nguồn từ board cho cả 3 cảm biến trên cùng breadboard.
+
+% =====================================================================
+\chapter{Đấu nguồn 5V \& GND cho breadboard}
+% =====================================================================
+
+\section{Các bước thực hiện}
+
+Trước khi cắm bất kỳ cảm biến nào, hãy đấu nguồn cho 2 breadboard:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Tắt nguồn} (rút cáp USB khỏi board Yolo:Uno).
+    \item Lấy 1 dây đỏ: cắm một đầu vào chân \textbf{5V/VBUS} trên board Yolo:Uno, đầu kia vào \textbf{thanh dương (+)} của \textbf{Breadboard 1}.
+    \item Lấy 1 dây đen: cắm một đầu vào chân \textbf{GND} trên board, đầu kia vào \textbf{thanh âm (-)} của \textbf{Breadboard 1}.
+    \item Lặp lại 2 bước trên cho \textbf{Breadboard 2} (nếu dây ngắn, có thể nối 2 breadboard với nhau bằng 1 cặp dây 5V/GND nữa).
+    \item Cắm lại USB, dùng \textbf{đồng hồ vạn năng} đo giữa thanh dương và thanh âm của từng breadboard — phải được $\approx$ \textbf{5V}.
+    \item Rút USB (tắt nguồn) trước khi sang Chương 10.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        mc/.style={draw, rectangle, rounded corners=5pt, minimum width=3.0cm,
+                   minimum height=2.4cm, align=center, font=\scriptsize\bfseries,
+                   fill=blue!5, draw=blue!50!black, very thick},
+        bb/.style={draw, rectangle, rounded corners=3pt, minimum width=2.6cm,
+                   minimum height=2.4cm, align=center, font=\scriptsize,
+                   fill=green!6, draw=green!50!black, thick},
+        arr/.style={-{Stealth[length=2.2mm]}, very thick},
+        lbl/.style={font=\tiny, fill=white, inner sep=1pt}
+    ]
+        \node[mc] (mcu) at (0,0) {Yolo:Uno\\ ESP32-S3};
+        \node[bb] (b1) at (4.0,1.2) {Breadboard 1\\ (nhóm trước)};
+        \node[bb] (b2) at (4.0,-1.2) {Breadboard 2\\ (nhóm sau)};
+
+        \draw[arr, \wireVCC] ($(mcu.east)+(0,0.6)$) -- node[lbl,above] {5V} ($(b1.west)+(0,0.5)$);
+        \draw[arr, \wireGND] ($(mcu.east)+(0,0.1)$) -- node[lbl,above] {GND} ($(b1.west)+(0,-0.1)$);
+        \draw[arr, \wireVCC] ($(mcu.east)+(0,-0.5)$) -- node[lbl,below] {5V} ($(b2.west)+(0,0.3)$);
+        \draw[arr, \wireGND] ($(mcu.east)+(0,-1.0)$) -- node[lbl,below] {GND} ($(b2.west)+(0,-0.3)$);
+
+        \draw[arr, gray] ($(b1.east)+(0,-0.5)$) -- node[lbl,above] {5V/GND (tuỳ chọn)} ($(b2.east)+(0,0.5)$);
+    \end{tikzpicture}
+    \caption{Đấu nguồn 5V và GND từ board Yolo:Uno lên 2 breadboard.}
+    \label{fig:power-wiring}
+\end{figure}
+
+\textbf{Quan trọng:} dây đỏ chỉ vào thanh \textbf{dương (+)} và dây đen chỉ vào thanh \textbf{âm (-)}. Cấp ngược 5V/GND sẽ làm hỏng board mạch cảm biến. Luôn đo lại bằng đồng hồ trước khi cắm cảm biến.
+
+% =====================================================================
+\chapter{Lắp đặt từng cặp thiết bị JSN-SR04T}
+% =====================================================================
+
+Trong chương này, mỗi cặp thiết bị JSN-SR04T được hướng dẫn lắp theo \textbf{cùng một khuôn mẫu} 4 bước: (1) đặt đầu dò ở vị trí trên xe, (2) cắm 4 dây vào board mạch cảm biến, (3) cắm vào breadboard, (4) đấu 4 dây tín hiệu từ breadboard về board Yolo:Uno. Làm lần lượt từng cặp và đối chiếu với sơ đồ \& bảng dây của đúng cặp đó.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{images/sr04t.png}
+    \caption{Bố trí cắm dây trên board mạch JSN-SR04T: 4 chân \code{VCC}, \code{GND}, \code{Trig}, \code{Echo}.}
+    \label{fig:sr04t-pins}
+\end{figure}
+
+\section{Cặp \code{FRONT} — trước xe (Trig GPIO5 = D2 / Echo GPIO6 = D3)}
+
+\subsection{Vị trí lắp đặt}
+
+Đặt đầu dò \code{FRONT} ở \textbf{giữa lưới tản nhiệt / cản trước}, hướng về phía trước xe, ngang với mép ngoài để đo vật cản đang tới gần.
+
+\subsection{Sơ đồ đấu dây}
+
+\begin{figure}[H]
+    \centering
+    \wireDiagram{FRONT}{1}{5}{6}
+    \caption{Sơ đồ đấu dây cặp \code{FRONT} (Breadboard 1): Trig = GPIO5 (D2), Echo = GPIO6 (D3).}
+    \label{fig:wiring-front}
+\end{figure}
+
+\subsection{Bảng dây chi tiết}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXl@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Nối từ} & \textbf{Nối đến} & \textbf{Màu dây} \\
+        \midrule
+        1 & Chân \code{VCC} (cảm biến) & Thanh dương (+) Breadboard 1 & Đỏ \\
+        2 & Chân \code{GND} (cảm biến) & Thanh âm (-) Breadboard 1 & Đen \\
+        3 & Chân \code{Trig} (cảm biến) & Hàng tín hiệu trên Breadboard 1 & Xanh dương \\
+        4 & Chân \code{Echo} (cảm biến) & Hàng tín hiệu trên Breadboard 1 & Teal \\
+        5 & Hàng tín hiệu (Trig) trên Breadboard 1 & \textbf{GPIO5 = D2} (board Yolo:Uno) & Xanh dương \\
+        6 & Hàng tín hiệu (Echo) trên Breadboard 1 & \textbf{GPIO6 = D3} (board Yolo:Uno) & Teal \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây cặp \code{FRONT}.}
+    \label{tab:wire-front}
+\end{table}
+
+\subsection{Lưu ý}
+\begin{itemize}[nosep]
+    \item Bước 3+5 dùng \textbf{2 dây nối tiếp} qua breadboard (dây xanh dương từ cảm biến tới hàng trên breadboard, dây xanh dương khác từ hàng đó tới GPIO5) — đây chính là lý do cần breadboard.
+    \item Nếu cặp \code{LR}/\code{RF} lắp trước, tận dụng cùng thanh nguồn — không cần thêm dây nguồn.
+\end{itemize}
+
+\section{Cặp \code{LR} — trái, nửa trước (Trig GPIO7 = D4 / Echo GPIO8 = D5)}
+
+\subsection{Vị trí lắp đặt}
+
+Đặt đầu dò \code{LR} ở \textbf{hông trái, nửa trước của xe} (gần đầu xe), hướng chùm tia sang trái vuông góc với thân xe — phủ vùng mù trước-trái.
+
+\subsection{Sơ đồ đấu dây}
+
+\begin{figure}[H]
+    \centering
+    \wireDiagram{LR}{1}{7}{8}
+    \caption{Sơ đồ đấu dây cặp \code{LR} (Breadboard 1): Trig = GPIO7 (D4), Echo = GPIO8 (D5).}
+    \label{fig:wiring-lr}
+\end{figure}
+
+\subsection{Bảng dây chi tiết}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXl@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Nối từ} & \textbf{Nối đến} & \textbf{Màu dây} \\
+        \midrule
+        1 & Chân \code{VCC} (cảm biến) & Thanh dương (+) Breadboard 1 & Đỏ \\
+        2 & Chân \code{GND} (cảm biến) & Thanh âm (-) Breadboard 1 & Đen \\
+        3 & Chân \code{Trig} (cảm biến) & Hàng tín hiệu trên Breadboard 1 & Xanh dương \\
+        4 & Chân \code{Echo} (cảm biến) & Hàng tín hiệu trên Breadboard 1 & Teal \\
+        5 & Hàng tín hiệu (Trig) trên Breadboard 1 & \textbf{GPIO7 = D4} (board Yolo:Uno) & Xanh dương \\
+        6 & Hàng tín hiệu (Echo) trên Breadboard 1 & \textbf{GPIO8 = D5} (board Yolo:Uno) & Teal \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây cặp \code{LR}.}
+    \label{tab:wire-lr}
+\end{table}
+
+\subsection{Lưu ý}
+\begin{itemize}[nosep]
+    \item Cặp \code{LR} và \code{RF} là 2 cảm biến 2 bên, \textbf{đối xứng}. Đảm bảo \code{LR} ở bên trái xe nhìn từ lái — đấu nhầm sẽ khiến màn hình hiển thị sai bên.
+    \item Dây 5V/GND dùng chung thanh nguồn với cặp \code{FRONT}; chỉ cần 4 dây tín hiệu mới (2 Trig + 2 Echo).
+\end{itemize}
+
+\section{Cặp \code{RF} — phải, nửa trước (Trig GPIO9 = D6 / Echo GPIO10 = D7)}
+
+\subsection{Vị trí lắp đặt}
+
+Đặt đầu dò \code{RF} ở \textbf{hông phải, nửa trước của xe}, hướng chùm tia sang phải vuông góc với thân xe — phủ vùng mù trước-phải.
+
+\subsection{Sơ đồ đấu dây}
+
+\begin{figure}[H]
+    \centering
+    \wireDiagram{RF}{1}{9}{10}
+    \caption{Sơ đồ đấu dây cặp \code{RF} (Breadboard 1): Trig = GPIO9 (D6), Echo = GPIO10 (D7).}
+    \label{fig:wiring-rf}
+\end{figure}
+
+\subsection{Bảng dây chi tiết}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXl@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Nối từ} & \textbf{Nối đến} & \textbf{Màu dây} \\
+        \midrule
+        1 & Chân \code{VCC} (cảm biến) & Thanh dương (+) Breadboard 1 & Đỏ \\
+        2 & Chân \code{GND} (cảm biến) & Thanh âm (-) Breadboard 1 & Đen \\
+        3 & Chân \code{Trig} (cảm biến) & Hàng tín hiệu trên Breadboard 1 & Xanh dương \\
+        4 & Chân \code{Echo} (cảm biến) & Hàng tín hiệu trên Breadboard 1 & Teal \\
+        5 & Hàng tín hiệu (Trig) trên Breadboard 1 & \textbf{GPIO9 = D6} (board Yolo:Uno) & Xanh dương \\
+        6 & Hàng tín hiệu (Echo) trên Breadboard 1 & \textbf{GPIO10 = D7} (board Yolo:Uno) & Teal \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây cặp \code{RF}.}
+    \label{tab:wire-rf}
+\end{table}
+
+\subsection{Lưu ý}
+\begin{itemize}[nosep]
+    \item Hoàn tất nhóm trước: Breadboard 1 đã có \code{FRONT}, \code{LR}, \code{RF} (6 dây tín hiệu + 1 cặp nguồn). Kiểm tra lại bảng tổng hợp (Chương 6) trước khi chuyển sang Breadboard 2.
+\end{itemize}
+
+\section{Cặp \code{L REAR} — trái, nửa sau (Trig GPIO17 = D8 / Echo GPIO18 = D9)}
+
+\subsection{Vị trí lắp đặt}
+
+Đặt đầu dò \code{L REAR} ở \textbf{hông trái, nửa sau của xe} (gần đuôi xe), hướng sang trái — phủ vùng mù sau-trái.
+
+\subsection{Sơ đồ đấu dây}
+
+\begin{figure}[H]
+    \centering
+    \wireDiagram{L REAR}{2}{17}{18}
+    \caption{Sơ đồ đấu dây cặp \code{L REAR} (Breadboard 2): Trig = GPIO17 (D8), Echo = GPIO18 (D9).}
+    \label{fig:wiring-lrear}
+\end{figure}
+
+\subsection{Bảng dây chi tiết}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXl@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Nối từ} & \textbf{Nối đến} & \textbf{Màu dây} \\
+        \midrule
+        1 & Chân \code{VCC} (cảm biến) & Thanh dương (+) Breadboard 2 & Đỏ \\
+        2 & Chân \code{GND} (cảm biến) & Thanh âm (-) Breadboard 2 & Đen \\
+        3 & Chân \code{Trig} (cảm biến) & Hàng tín hiệu trên Breadboard 2 & Xanh dương \\
+        4 & Chân \code{Echo} (cảm biến) & Hàng tín hiệu trên Breadboard 2 & Teal \\
+        5 & Hàng tín hiệu (Trig) trên Breadboard 2 & \textbf{GPIO17 = D8} (board Yolo:Uno) & Xanh dương \\
+        6 & Hàng tín hiệu (Echo) trên Breadboard 2 & \textbf{GPIO18 = D9} (board Yolo:Uno) & Teal \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây cặp \code{L REAR}.}
+    \label{tab:wire-lrear}
+\end{table}
+
+\subsection{Lưu ý}
+\begin{itemize}[nosep]
+    \item Breadboard 2 dùng nguồn 5V/GND đã đấu ở Chương 9. Nhắc lại: \textbf{không đấu GPIO 47/48} — chúng bị PSRAM chiếm dụng (Chương 5).
+\end{itemize}
+
+\section{Cặp \code{R REAR} — phải, nửa sau (Trig GPIO21 = D10 / Echo GPIO38 = D11)}
+
+\subsection{Vị trí lắp đặt}
+
+Đặt đầu dò \code{R REAR} ở \textbf{hông phải, nửa sau của xe}, hướng sang phải — phủ vùng mù sau-phải.
+
+\subsection{Sơ đồ đấu dây}
+
+\begin{figure}[H]
+    \centering
+    \wireDiagram{R REAR}{2}{21}{38}
+    \caption{Sơ đồ đấu dây cặp \code{R REAR} (Breadboard 2): Trig = GPIO21 (D10), Echo = GPIO38 (D11).}
+    \label{fig:wiring-rrear}
+\end{figure}
+
+\subsection{Bảng dây chi tiết}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXl@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Nối từ} & \textbf{Nối đến} & \textbf{Màu dây} \\
+        \midrule
+        1 & Chân \code{VCC} (cảm biến) & Thanh dương (+) Breadboard 2 & Đỏ \\
+        2 & Chân \code{GND} (cảm biến) & Thanh âm (-) Breadboard 2 & Đen \\
+        3 & Chân \code{Trig} (cảm biến) & Hàng tín hiệu trên Breadboard 2 & Xanh dương \\
+        4 & Chân \code{Echo} (cảm biến) & Hàng tín hiệu trên Breadboard 2 & Teal \\
+        5 & Hàng tín hiệu (Trig) trên Breadboard 2 & \textbf{GPIO21 = D10} (board Yolo:Uno) & Xanh dương \\
+        6 & Hàng tín hiệu (Echo) trên Breadboard 2 & \textbf{GPIO38 = D11} (board Yolo:Uno) & Teal \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây cặp \code{R REAR}.}
+    \label{tab:wire-rrear}
+\end{table}
+
+\subsection{Lưu ý}
+\begin{itemize}[nosep]
+    \item Cặp này dùng chân Echo là \textbf{GPIO38}, trên bo Yolo:Uno có nhãn \textbf{\code{D11}} (nằm ở hàng digital, kế \code{D10}). Chân này cách xa nhóm GPIO 5--21 còn lại — hãy tìm đúng nhãn \code{D11} trên sơ đồ chân (Chương 5) trước khi cắm.
+\end{itemize}
+
+\section{Cặp \code{REAR} — sau xe (Trig GPIO3 = A2 / Echo GPIO4 = A3)}
+
+\subsection{Vị trí lắp đặt}
+
+Đặt đầu dò \code{REAR} ở \textbf{giữa đuôi xe} (cản sau), hướng về phía sau xe — phát hiện vật cản khi lùi.
+
+\subsection{Sơ đồ đấu dây}
+
+\begin{figure}[H]
+    \centering
+    \wireDiagram{REAR}{2}{3}{4}
+    \caption{Sơ đồ đấu dây cặp \code{REAR} (Breadboard 2): Trig = GPIO3 (A2), Echo = GPIO4 (A3).}
+    \label{fig:wiring-rear}
+\end{figure}
+
+\subsection{Bảng dây chi tiết}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXXl@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Nối từ} & \textbf{Nối đến} & \textbf{Màu dây} \\
+        \midrule
+        1 & Chân \code{VCC} (cảm biến) & Thanh dương (+) Breadboard 2 & Đỏ \\
+        2 & Chân \code{GND} (cảm biến) & Thanh âm (-) Breadboard 2 & Đen \\
+        3 & Chân \code{Trig} (cảm biến) & Hàng tín hiệu trên Breadboard 2 & Xanh dương \\
+        4 & Chân \code{Echo} (cảm biến) & Hàng tín hiệu trên Breadboard 2 & Teal \\
+        5 & Hàng tín hiệu (Trig) trên Breadboard 2 & \textbf{GPIO3 = A2} (board Yolo:Uno) & Xanh dương \\
+        6 & Hàng tín hiệu (Echo) trên Breadboard 2 & \textbf{GPIO4 = A3} (board Yolo:Uno) & Teal \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây cặp \code{REAR}.}
+    \label{tab:wire-rear}
+\end{table}
+
+\subsection{Lưu ý}
+\begin{itemize}[nosep]
+    \item Trước đây cặp này từng bị đấu ở GPIO 47/48 và \textbf{không bao giờ đo được} (PSRAM chiếm dụng). Cấu hình hiện tại đã chuyển sang GPIO \textbf{3/4} — đấu đúng 3/4 như bảng trên.
+    \item Hoàn tất: cả 6 cặp đã được đấu. Tổng cộng 12 dây tín hiệu + 2 cặp nguồn trên 2 breadboard.
+\end{itemize}
+
+% =====================================================================
+\chapter{Lắp còi buzzer}
+% =====================================================================
+
+\section{Vị trí và chân nối}
+
+Còi \textbf{buzzer chủ động} (active buzzer, kêu khi ở mức HIGH — không cần PWM) gắn trực tiếp vào board Yolo:Uno qua \textbf{GPIO11} (nhãn \code{A4}, \code{BUZZER\_PIN} trong \code{Config.h}). Module buzzer 3 chân thường có: \code{VCC}, \code{GND}, \code{SIG} (hoặc \code{IN}).
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXll@{}}
+        \toprule
+        \textbf{Chân buzzer} & \textbf{Nối đến} & \textbf{Màu dây} & \textbf{Ghi chú} \\
+        \midrule
+        \code{VCC} & 5V (board hoặc breadboard) & Đỏ & Cấp nguồn cho mạch kêu \\
+        \code{GND} & GND & Đen & \\
+        \code{SIG}/\code{IN} & \textbf{GPIO11 = A4} (board Yolo:Uno) & Xanh dương hoặc khác & GPIO bật/tắt còi \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng đấu dây còi buzzer (GPIO11 = chân A4).}
+    \label{tab:buzzer-wiring}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.45\textwidth]{images/buzzer.png}
+    \caption{Module buzzer chủ động — kêu khi chân tín hiệu ở mức HIGH (nguồn: Keyestudio).}
+    \label{fig:buzzer}
+\end{figure}
+
+\section{Thứ tự lắp}
+
+\begin{enumerate}[nosep]
+    \item Tắt nguồn board.
+    \item Nối \code{VCC} buzzer $\rightarrow$ nguồn 5V; \code{GND} $\rightarrow$ GND.
+    \item Nối \code{SIG} $\rightarrow$ \textbf{GPIO11 (chân A4)}.
+    \item Kiểm tra lại trước khi bật nguồn (Chương 12).
+\end{enumerate}
+
+\section{Nguyên tắc kêu}
+
+Buzzer kêu theo khoảng cách \textbf{gần nhất} trong 6 cặp cảm biến (điều khiển ngay trên board Yolo:Uno, không phụ thuộc đường truyền):
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Trạng thái} & \textbf{Điều kiện} & \textbf{Nhịp kêu} \\
+        \midrule
+        WARNING & $20 \le d \le 50$\,cm & 1 lần / 3 giây \\
+        DANGER & $d < 20$\,cm & 1 lần / 1 giây \\
+        An toàn & còn lại & Tắt \\
+        \bottomrule
+    \end{tabular}
+    \caption{Chu kỳ kêu buzzer (mỗi tiếng kêu 120\,ms).}
+    \label{tab:buzzer-beep}
+\end{table}
+
+% =====================================================================
+\chapter{Checklist kiểm tra đấu dây tổng thể}
+% =====================================================================
+
+Làm từng dòng một, đối chiếu với bảng tổng hợp ở Chương 6 trước khi cấp nguồn (Phần IV):
+
+\begin{enumerate}[nosep]
+    \item Tất cả thanh \code{+} của 2 breadboard được nối về \textbf{5V}; tất cả thanh \code{-} về \textbf{GND}.
+     \item \code{FRONT}: Trig $\rightarrow$ GPIO5 (D2), Echo $\rightarrow$ GPIO6 (D3).
+    \item \code{LR}: Trig $\rightarrow$ GPIO7 (D4), Echo $\rightarrow$ GPIO8 (D5).
+    \item \code{RF}: Trig $\rightarrow$ GPIO9 (D6), Echo $\rightarrow$ GPIO10 (D7).
+    \item \code{L REAR}: Trig $\rightarrow$ GPIO17 (D8), Echo $\rightarrow$ GPIO18 (D9).
+    \item \code{R REAR}: Trig $\rightarrow$ GPIO21 (D10), Echo $\rightarrow$ GPIO38 (D11).
+    \item \code{REAR}: Trig $\rightarrow$ GPIO3 (A2), Echo $\rightarrow$ GPIO4 (A3). (\textbf{Không} đấu 47/48!)
+    \item Buzzer: \code{SIG} $\rightarrow$ GPIO11 (A4), VCC/GND đúng cực.
+    \item Không có dây chạm nguồn 5V vào chân Trig/Echo/GPI11.
+    \item Dùng đồng hồ vạn năng: đo giữa từng chân GPIO tương ứng và GND — các chân Trig/Echo khi chưa cấp nguồn phải thông qua breadboard về đúng board.
+\end{enumerate}
+
+Nếu tất cả đều \textbf{ĐẠT}, chuyển sang \textbf{Phần IV} để kết nối 2 board và chạy thử.
+
+\newpage
+
+% =====================================================================
+\part{HOÀN THIỆN \& VẬN HÀNH}
+% =====================================================================
+
+% =====================================================================
+\chapter{Kết nối 2 board bằng ESP-NOW}
+% =====================================================================
+
+\section{Nguyên tắc}
+
+Hai board \textbf{không nối dây với nhau}. Chúng giao tiếp qua \textbf{ESP-NOW} — giao thức truyền trực tiếp giữa 2 board trên nền Wi-Fi, \textbf{không cần Access Point, router hay Internet}. Để hoạt động, 2 điều kiện bắt buộc:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Cùng Wi-Fi channel}: cả 2 board dùng cố định \textbf{channel 1} (\code{ESPNOW\_CHANNEL} trong \code{EspNowConfig.h} và \code{main.c} của waveshare-screen).
+    \item \textbf{Đúng MAC đích}: board Yolo:Uno (sender) gửi tới MAC \code{64:e8:33:7c:3f:e0} — chính là MAC của board Waveshare (\code{ESPNOW\_PEER\_MAC}).
+\end{enumerate}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}llXl@{}}
+        \toprule
+        \textbf{Board} & \textbf{Vai trò} & \textbf{MAC} & \textbf{Tham số} \\
+        \midrule
+        Yolo:Uno & Sender (gửi) & $80{:}b5{:}4e{:}e2{:}00{:}f4$ & Gửi mỗi 500\,ms \\
+        Waveshare 7" & Receiver (nhận) & $64{:}e8{:}33{:}7c{:}3f{:}e0$ & Nhận + hiển thị \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Thông tin ESP-NOW của 2 board (nguồn: \code{docs/architecture/ESPNOW\_NETWORK.md}).}
+    \label{tab:espnow}
+\end{table}
+
+\section{Các bước thực hiện}
+
+\begin{enumerate}[nosep]
+    \item \textbf{Nạp firmware} cho 2 board (xem Phụ lục, Chương 18) — board Yolo:Uno với \code{sensor-node}, board Waveshare với \code{waveshare-screen}.
+    \item Đặt 2 board gần nhau (vài mét là được, tầm ESP-NOW thừa sức cho khoảng cách trên xe).
+    \item \textbf{Nếu đổi board Waveshare khác} (MAC đổi), đọc MAC hiện tại từ log serial lúc boot và cập nhật vào \code{ESPNOW\_PEER\_MAC} trong file \code{EspNowConfig.h} (thư mục \code{firmware/sensor-node/include/}), rồi nạp lại sensor-node.
+    \item Bật nguồn cả 2 board.
+\end{enumerate}
+
+\section{Thiết lập liên kết thành công khi nào?}
+
+\begin{itemize}[nosep]
+    \item \textbf{Trên waveshare-screen}: badge góc trên màn hình chuyển thành \textbf{ESP-NOW: LINKED} (khi có liên kết) thay vì \textbf{NO LINK}.
+    \item \textbf{Trên log serial sensor-node}: xuất hiện \code{[ESPNOW] Send OK} mỗi 500\,ms.
+    \item Nếu mất liên kết: màn hình tự chuyển sang \textbf{NO LINK} sau $\approx$ 1.5--2\,giây (watchdog \code{ESPNOW\_LINK\_TIMEOUT\_MS}).
+\end{itemize}
+
+% =====================================================================
+\chapter{Cấp nguồn \& khởi động lần đầu}
+% =====================================================================
+
+\section{Cấp nguồn}
+
+\begin{itemize}[nosep]
+    \item \textbf{Board Yolo:Uno}: cấp qua cáp USB-C (5V). Chính nguồn này được trích lên 2 breadboard nuôi 6 cặp cảm biến và buzzer.
+    \item \textbf{Board Waveshare 7 inch}: cấp qua cáp USB-C riêng (nên dùng nguồn đủ dòng, ví dụ củ sạc 5V/2A, vì màn hình RGB + PSRAM ngốn nhiều).
+    \item \textbf{Nếu lắp trên xe thật}: nguồn 12V ắc quy xe cần qua bộ đổi 5V (buck converter) rồi mới vào board — \textbf{không} cắm thẳng 12V vào board.
+\end{itemize}
+
+\section{Trình tự khởi động đề xuất}
+
+\begin{enumerate}[nosep]
+    \item Bật nguồn \textbf{waveshare-screen} trước; chờ màn hình lên dashboard.
+    \item Bật nguồn \textbf{sensor-node}; quan sát màn hình chuyển sang \textbf{LINKED}.
+    \item Lần lượt đưa vật cản (bìa cứng/thùng) trước từng đầu dò, kiểm tra số khoảng cách trên màn hình thay đổi đúng vùng tương ứng.
+    \item Đưa vật cản tới gần $<$ 50\,cm để nghe còi kêu (WARNING 3\,s/lần); tới $<$ 20\,cm nghe DANGER (1\,s/lần).
+\end{enumerate}
+
+% =====================================================================
+\chapter{Kiểm tra vận hành}
+% =====================================================================
+
+\section{Bảng kiểm tra nhanh}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{@{}lXX@{}}
+        \toprule
+        \textbf{Hạng mục} & \textbf{Cách kiểm tra} & \textbf{Kết quả đúng} \\
+        \midrule
+        Nguồn 5V trên breadboard & Đo đồng hồ giữa 2 thanh & $\approx$ 5V \\
+        6 khoảng cách & Đưa vật cản trước từng đầu dò & Số trên màn hình giảm đúng vùng \\
+        ESP-NOW & Quan sát badge màn hình & \textbf{LINKED} \\
+        Còi WARNING & Vật cản cách $20$--$50$\,cm & Kêu 1 lần / 3 giây \\
+        Còi DANGER & Vật cản cách $<$ 20\,cm & Kêu 1 lần / 1 giây \\
+        Mất liên kết & Tắt nguồn sensor-node & Badge \textbf{NO LINK} sau $\sim$2\,s \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng kiểm tra nhanh hệ thống sau khi lắp đặt.}
+    \label{tab:test-quick}
+\end{table}
+
+\section{Màn hình dashboard}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.80\textwidth]{images/dashboard-screen-img.jpg}
+    \caption{Dashboard chạy trên board Waveshare 7 inch — 6 vùng cảnh báo quanh xe (nguồn: báo cáo kỹ thuật dự án).}
+    \label{fig:dashboard}
+\end{figure}
+
+Màn hình hiển thị 6 vùng (trước, sau, trái-trước, trái-sau, phải-trước, phải-sau) tương ứng đúng thứ tự \code{SENSOR\_ESPNOW\_SLOT[]} ánh xạ từ cấu hình — do đó \textbf{việc đấu dây đúng vị trí} (Chương 10) quyết định hiển thị đúng vùng trên màn hình.
+
+\section{Tiêu chí chấp nhận}
+
+Hệ thống xem là \textbf{lắp đặt hoàn chỉnh} khi: đủ 6 vùng hiển thị khoảng cách chính xác, còi kêu đúng ngưỡng WARNING/DANGER, badge ESP-NOW luôn \textbf{LINKED} khi cả 2 board bật.
+
+\newpage
+
+% =====================================================================
+\part{PHỤ LỤC}
+% =====================================================================
+
+% =====================================================================
+\chapter{Bảng tra cứu nhanh đấu dây}
+% =====================================================================
+
+Bảng tổng hợp dùng để tra nhanh khi lắp/kiểm tra (khớp \code{Config.h}):
+
+\begin{table}[H]
+    \centering
+    \footnotesize
+    \begin{tabularx}{\textwidth}{@{}ccXllll@{}}
+        \toprule
+        \textbf{Breadboard} & \textbf{Cặp} & \textbf{Vị trí} & \textbf{Trig (nhãn)} & \textbf{Echo (nhãn)} & \textbf{Dây Trig} & \textbf{Dây Echo} \\
+        \midrule
+        \multirow{3}{*}{1 (trước)} & \code{FRONT} & Trước giữa & GPIO5 (D2) & GPIO6 (D3) & Xanh dương & Teal \\
+        & \code{LR} & Trái trước & GPIO7 (D4) & GPIO8 (D5) & Xanh dương & Teal \\
+        & \code{RF} & Phải trước & GPIO9 (D6) & GPIO10 (D7) & Xanh dương & Teal \\
+        \midrule
+        \multirow{3}{*}{2 (sau)} & \code{L REAR} & Trái sau & GPIO17 (D8) & GPIO18 (D9) & Xanh dương & Teal \\
+        & \code{R REAR} & Phải sau & GPIO21 (D10) & GPIO38 (D11) & Xanh dương & Teal \\
+        & \code{REAR} & Sau giữa & GPIO3 (A2) & GPIO4 (A3) & Xanh dương & Teal \\
+        \midrule
+        -- & \textbf{Buzzer} & -- & \textbf{GPIO11 (A4)} (SIG) & VCC=5V & GND & -- \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Bảng tra cứu nhanh toàn bộ đấu dây.}
+    \label{tab:quick-ref}
+\end{table}
+
+\textbf{Nhắc lại các chân \textbf{KHÔNG} dùng:} GPIO 47, GPIO 48 (bị chip PSRAM chiếm dụng) — tránh đấu cảm biến vào 2 chân này.
+
+% =====================================================================
+\chapter{Xử lý sự cố thường gặp}
+% =====================================================================
+
+\section{Cảm biến luôn báo timeout / Echo không có xung}
+
+\begin{itemize}[nosep]
+    \item \textbf{Kiểm tra nguồn}: đo 5V giữa \code{VCC} và \code{GND} ngay tại board mạch cảm biến (không phải tại breadboard).
+    \item \textbf{Chân Echo có đúng không}: đối chiếu bảng Chương 16; cảm biến \code{REAR} hay bị nhầm 47/48 cũ (đã đổi sang GPIO3/4).
+    \item \textbf{Chế độ Mode}: đảm bảo jumper \code{R27} ở Mode 0 (không dùng UART).
+    \item \textbf{Cảm biến nháy đèn?} Nếu đèn tín hiệu trên module nháy mà vẫn timeout, nghi ngờ sai chân/đấu lỏng; nếu \textbf{không} nháy, nghi ngờ lỗi nguồn hoặc cảm biến hỏng.
+\end{itemize}
+
+\section{Vùng mù và sai số}
+
+\begin{itemize}[nosep]
+    \item Vật cản cách $<$ 25\,cm bị loại bỏ (vùng mù) — màn hình sẽ hiển thị mức DANGER vì đã dưới 30\,cm, nhưng khoảng cách chính xác không hiển thị. Không phải lỗi hệ thống.
+    \item Vật cản ngoài 5\,m hoặc mặt không vuông góc với đầu dò bị bỏ qua.
+\end{itemize}
+
+\section{ESP-NOW: badge \textbf{NO LINK} dù 2 board ở gần}
+
+\begin{itemize}[nosep]
+    \item Đảm bảo \textbf{cả 2 board cùng channel 1} (\code{ESPNOW\_CHANNEL} trong \code{EspNowConfig.h} và \code{\#define ESPNOW\_CHANNEL} trong \code{main.c} của waveshare-screen).
+    \item Đảm bảo \code{ESPNOW\_PEER\_MAC} trên sensor-node \textbf{đúng bằng MAC thật} của board Waveshare hiện tại (xem Chương 13).
+    \item Nhiễu/che chắn kim loại (khung xe, động cơ) quanh anten — đổi vị trí 2 board, đưa anten thoáng hơn.
+    \item Kiểm tra log serial sensor-node: \code{[ESPNOW] Send OK} hay \code{Send Fail}.
+\end{itemize}
+
+\section{Còi không kêu}
+
+\begin{itemize}[nosep]
+    \item Đảm bảo \code{SIG} $\rightarrow$ GPIO11 (không phải 48 như các phiên bản cũ).
+    \item Kiểm tra VCC/GND của buzzer đúng cực.
+    \item Đưa vật cản thật sự vào vùng $<$ 50\,cm; chờ ít nhất 3 giây (chu kỳ WARNING).
+    \item Nếu còi là buzzer \textbf{thụ động} (passive), nó cần PWM mới kêu — firmware chỉ bật HIGH/LOW, nên phải dùng buzzer \textbf{chủ động} (active).
+\end{itemize}
+
+\section{Đấu dây bị sai ngược (thường gặp khi vội)}
+
+\begin{itemize}[nosep]
+    \item \textbf{Triệu chứng}: một cảm biến hiển thị ngược (bên phải đấu ra bên trái màn hình).
+    \item \textbf{Kiểm tra}: đối chiếu từng cặp trong Chương 10 — nhất là \code{LR} (trái) và \code{RF} (phải), \code{L REAR} và \code{R REAR}.
+\end{itemize}
+
+% =====================================================================
+\chapter{Nạp firmware (build \& flash)}
+% =====================================================================
+
+\section{Sensor node (board Yolo:Uno)}
+
+Biên dịch bằng PlatformIO trong thư mục \code{firmware/sensor-node}:
+
+\begin{lstlisting}[language={}, numbers=left, caption={Build và nạp firmware sensor-node.}, label={lst:flash-sensor}]
+pio run -e yolo_uno                                            # Build
+pio run -e yolo_uno -t upload --upload-port /dev/ttyACM0       # Flash
+pio device monitor -p /dev/ttyACM0 -b 115200                   # Xem log
+\end{lstlisting}
+
+\section{Waveshare screen (board Waveshare 7 inch)}
+
+Trong thư mục \code{firmware/waveshare-screen} (lần đầu tự tải LVGL/ESP-IDF):
+
+\begin{lstlisting}[language={}, numbers=left, caption={Build và nạp firmware waveshare-screen.}, label={lst:flash-screen}]
+pio run -e yolo_uno                                            # Build
+pio run -e yolo_uno -t upload --upload-port /dev/ttyACM1       # Flash
+pio device monitor -p /dev/ttyACM1 -b 115200                   # Xem log
+\end{lstlisting}
+
+\begin{itemize}[nosep]
+    \item Trên Windows dùng \code{build\_and\_flash.bat} tương ứng (build / flash / monitor).
+    \item Log serial của board Waveshare in ra \textbf{MAC} của chính nó lúc boot — dùng để đối chiếu \code{ESPNOW\_PEER\_MAC} (Chương 13).
+\end{itemize}
+
+\section{Các file cấu hình cần biết}
+
+\begin{itemize}[nosep]
+    \item \code{firmware/sensor-node/include/Config.h} — bảng chân GPIO, ngưỡng, chu kỳ đo.
+    \item \code{firmware/sensor-node/include/EspNowConfig.h} — channel, MAC đích, chu kỳ gửi ESP-NOW.
+    \item \code{firmware/waveshare-screen/src/main.c} — cấu hình nhận ESP-NOW phía màn hình (phải khớp thủ công với \code{EspNowConfig.h}).
+    \item Tài liệu tham khảo kỹ thuật chi tiết: \code{docs/architecture/ESPNOW\_NETWORK.md}.
+\end{itemize}
+
+\end{document}
